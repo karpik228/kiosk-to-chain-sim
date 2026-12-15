@@ -31,6 +31,79 @@ export const btnGhost =
 export const btnPrimary =
   'inline-flex items-center justify-center gap-2 rounded-lg bg-tag px-4 py-2 text-sm font-bold text-ink transition hover:brightness-110 cursor-pointer disabled:cursor-not-allowed disabled:bg-line disabled:text-slate-500 disabled:brightness-100';
 
+/**
+ * Числовое поле ввода без «ловушки Backspace»: разрешает очистить поле во время набора,
+ * обновляет значение при вводе корректного целого числа и возвращает к допустимому при потере фокуса.
+ */
+export function NumberInput({
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  className = '',
+  'aria-label': ariaLabel,
+}: {
+  value: number;
+  min: number;
+  max?: number;
+  step?: number;
+  onChange: (value: number) => void;
+  className?: string;
+  'aria-label'?: string;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+
+  const clampVal = (n: number) => {
+    const upper = max !== undefined ? Math.min(max, n) : n;
+    return Math.max(min, Math.round(upper));
+  };
+
+  const handleChange = (raw: string) => {
+    setDraft(raw);
+    if (raw.trim() === '') return;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= min && (max === undefined || parsed <= max)) {
+      onChange(Math.round(parsed));
+    }
+  };
+
+  const commit = () => {
+    if (draft.trim() === '') {
+      setDraft(String(value));
+      return;
+    }
+    const parsed = Number(draft);
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const next = clampVal(parsed);
+    onChange(next);
+    setDraft(String(next));
+  };
+
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={draft}
+      onChange={(e) => handleChange(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+      aria-label={ariaLabel}
+      className={className}
+    />
+  );
+}
+
 /** Подсвечивает значение зелёным или красным, когда оно изменилось. */
 export function useFlash(value: number): string {
   const prev = useRef(value);
