@@ -13,7 +13,16 @@ import { getRuleStats, getRuleWatchlist } from '../engine/analytics';
 import { getUnitPurchaseCost, isProductUnlocked } from '../engine/gameEngine';
 import { STAGE_CONFIG } from '../engine/initialData';
 import type { AutomationRule, GameState, Shop } from '../types/game';
-import { btnGhost, btnPrimary, inputCls, Panel, rub, signedRub, styleOf } from './ui';
+import {
+  btnGhost,
+  btnPrimary,
+  inputCls,
+  NumberInput,
+  Panel,
+  rub,
+  signedRub,
+  styleOf,
+} from './ui';
 
 /* ------------------------------------------------------------------ */
 /*  Поле цены: правки применяются по Enter или при уходе из поля       */
@@ -112,6 +121,12 @@ export function InventoryTab({
   });
 
   const otherShops = state.shops.filter((s) => s.id !== activeShop.id);
+  const effectiveTransferToShopId = otherShops.some((s) => s.id === transferToShopId)
+    ? transferToShopId
+    : (otherShops[0]?.id ?? '');
+  const effectiveTransferProductId = unlocked.some((p) => p.id === transferProductId)
+    ? transferProductId
+    : (unlocked[0]?.id ?? 'water');
 
   const rows = products.map((product) => {
     const inv = activeShop.inventory[product.id] ?? {
@@ -234,15 +249,14 @@ export function InventoryTab({
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
-                        <input
-                          type="number"
+                        <NumberInput
                           min={1}
                           max={500}
                           value={qty}
-                          onChange={(e) =>
+                          onChange={(nextQty) =>
                             setCustomQty({
                               ...customQty,
-                              [product.id]: Math.max(1, Math.round(Number(e.target.value))),
+                              [product.id]: nextQty,
                             })
                           }
                           aria-label={`Количество: ${product.name}`}
@@ -311,15 +325,14 @@ export function InventoryTab({
                 </div>
               </div>
               <div className="mt-3 flex items-center gap-2">
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={500}
                   value={qty}
-                  onChange={(e) =>
+                  onChange={(nextQty) =>
                     setCustomQty({
                       ...customQty,
-                      [product.id]: Math.max(1, Math.round(Number(e.target.value))),
+                      [product.id]: nextQty,
                     })
                   }
                   aria-label={`Количество: ${product.name}`}
@@ -346,7 +359,7 @@ export function InventoryTab({
         >
           <div className="flex flex-wrap items-center gap-2">
             <select
-              value={transferToShopId || otherShops[0].id}
+              value={effectiveTransferToShopId}
               onChange={(e) => setTransferToShopId(e.target.value)}
               aria-label="Куда"
               className={inputCls}
@@ -358,7 +371,7 @@ export function InventoryTab({
               ))}
             </select>
             <select
-              value={transferProductId}
+              value={effectiveTransferProductId}
               onChange={(e) => setTransferProductId(e.target.value)}
               aria-label="Товар"
               className={inputCls}
@@ -369,17 +382,22 @@ export function InventoryTab({
                 </option>
               ))}
             </select>
-            <input
-              type="number"
+            <NumberInput
               min={1}
+              max={500}
               value={transferQty}
-              onChange={(e) => setTransferQty(Math.max(1, Math.round(Number(e.target.value))))}
+              onChange={setTransferQty}
               aria-label="Количество"
               className={`${inputCls} w-20 font-mono`}
             />
             <button
               onClick={() =>
-                onTransfer(activeShop.id, transferToShopId || otherShops[0].id, transferProductId, transferQty)
+                onTransfer(
+                  activeShop.id,
+                  effectiveTransferToShopId,
+                  effectiveTransferProductId,
+                  transferQty
+                )
               }
               className={btnPrimary}
             >
@@ -474,34 +492,31 @@ export function AutomationTab({ state, onAddRule, onToggleRule, onDeleteRule }: 
             )}
             {field(
               'Если остаток меньше (шт.)',
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={100}
                 value={minStockThreshold}
-                onChange={(e) => setMinStockThreshold(Number(e.target.value))}
+                onChange={setMinStockThreshold}
                 className={`${inputCls} w-full font-mono`}
               />
             )}
             {field(
               'Заказать партию (шт.)',
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={200}
                 value={orderQuantity}
-                onChange={(e) => setOrderQuantity(Number(e.target.value))}
+                onChange={setOrderQuantity}
                 className={`${inputCls} w-full font-mono`}
               />
             )}
             {field(
               'Резерв в кассе (₽)',
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 step={500}
                 value={minCashReserve}
-                onChange={(e) => setMinCashReserve(Number(e.target.value))}
+                onChange={setMinCashReserve}
                 className={`${inputCls} w-full font-mono`}
               />
             )}
