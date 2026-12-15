@@ -1,5 +1,5 @@
-import type { GameState } from '../types/game';
-import { createInitialState } from './initialData';
+import type { BusinessStage, GameState } from '../types/game';
+import { createInitialState, STAGE_ORDER } from './initialData';
 
 /** Старый ключ: несжатый JSON. Читаем для совместимости, пишем только в v2. */
 export const LEGACY_STORAGE_KEY = 'kiosk_to_chain_save_v1';
@@ -9,20 +9,31 @@ export const STORAGE_KEY = 'kiosk_to_chain_save_v2';
 export function isValidGameState(data: unknown): data is GameState {
   if (!data || typeof data !== 'object') return false;
   const candidate = data as Partial<GameState>;
+  const adaptation = candidate.adaptation;
   return (
     typeof candidate.day === 'number' &&
+    Number.isFinite(candidate.day) &&
     typeof candidate.stage === 'string' &&
+    STAGE_ORDER.includes(candidate.stage as BusinessStage) &&
     typeof candidate.initialCash === 'number' &&
+    Number.isFinite(candidate.initialCash) &&
     typeof candidate.businessCash === 'number' &&
+    Number.isFinite(candidate.businessCash) &&
     typeof candidate.ownerWithdrawn === 'number' &&
+    Number.isFinite(candidate.ownerWithdrawn) &&
     typeof candidate.reputation === 'number' &&
+    Number.isFinite(candidate.reputation) &&
     Array.isArray(candidate.shops) &&
     candidate.shops.length > 0 &&
     Array.isArray(candidate.catalog) &&
     Array.isArray(candidate.ledger) &&
     Array.isArray(candidate.rules) &&
-    Boolean(candidate.adaptation) &&
-    typeof candidate.adaptation?.multipliers === 'object'
+    Boolean(adaptation) &&
+    typeof adaptation === 'object' &&
+    Boolean(adaptation?.multipliers) &&
+    typeof adaptation?.multipliers === 'object' &&
+    !Array.isArray(adaptation?.multipliers) &&
+    Array.isArray(adaptation?.history)
   );
 }
 
@@ -52,15 +63,40 @@ async function pipeThrough(
   data: Uint8Array,
   transform: CompressionStream | DecompressionStream
 ): Promise<Uint8Array> {
-  const stream = new Blob([data as BlobPart]).stream().pipeThrough(transform);
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const writer = transform.writable.getWriter();
+  const writePromise = writer
+    .write(data as BufferSource)
+    .then(() => writer.close());
+  const reader = transform.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalLength = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    totalLength += value.byteLength;
+  }
+
+  await writePromise;
+
+  const out = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 /** Превращает состояние в строку для хранилища. Без поддержки CompressionStream пишет обычный JSON. */
 export async function encodeSave(state: GameState): Promise<string> {
   const json = JSON.stringify(state);
   if (typeof CompressionStream === 'undefined') return json;
-  const packed = await pipeThrough(new TextEncoder().encode(json), new CompressionStream('gzip'));
+  const packed = await pipeThrough(
+    new TextEncoder().encode(json),
+    new CompressionStream('gzip')
+  );
   return GZIP_PREFIX + bytesToBase64(packed);
 }
 
