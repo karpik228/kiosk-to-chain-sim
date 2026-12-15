@@ -59,6 +59,7 @@ import {
   btnPrimary,
   inputCls,
   Meter,
+  NumberInput,
   rub,
   signedRub,
   useFlash,
@@ -141,13 +142,29 @@ function Game({ initial }: { initial: GameState }) {
   const toastId = useRef(0);
   const latest = useRef(state);
   latest.current = state;
+  const saveInFlight = useRef(false);
+  const saveQueued = useRef(false);
 
-  // Автосохранение с задержкой: журнал большой, писать на каждое нажатие клавиши незачем
+  // Автосохранение с объединением очереди: не блокирует интерфейс при серии быстрых пропусков дней
   useEffect(() => {
     setSaveStatus('saving');
+    const flushSave = async () => {
+      if (saveInFlight.current) {
+        saveQueued.current = true;
+        return;
+      }
+      saveInFlight.current = true;
+      do {
+        saveQueued.current = false;
+        const ok = await saveGameState(latest.current);
+        setSaveStatus(ok ? 'saved' : 'error');
+      } while (saveQueued.current);
+      saveInFlight.current = false;
+    };
+
     const t = setTimeout(() => {
-      saveGameState(state).then((ok) => setSaveStatus(ok ? 'saved' : 'error'));
-    }, 600);
+      void flushSave();
+    }, 900);
     return () => clearTimeout(t);
   }, [state]);
 
@@ -562,12 +579,11 @@ function Game({ initial }: { initial: GameState }) {
                       <X className="h-4 w-4" />
                     </button>
                   </div>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     step={500}
                     value={walletAmount}
-                    onChange={(e) => setWalletAmount(Math.max(1, Math.round(Number(e.target.value))))}
+                    onChange={setWalletAmount}
                     aria-label="Сумма"
                     className={`${inputCls} w-full font-mono`}
                   />
@@ -812,8 +828,8 @@ function Game({ initial }: { initial: GameState }) {
             )}
             <div className="min-w-0 flex-1 text-sm">
               <div className="font-semibold">{toast.title}</div>
-              {toast.lines?.map((line) => (
-                <div key={line} className="text-xs opacity-90">
+              {toast.lines?.map((line, idx) => (
+                <div key={`${toast.id}_${idx}`} className="text-xs opacity-90">
                   {line}
                 </div>
               ))}
