@@ -81,7 +81,6 @@ interface PeriodReport {
 export default function App() {
   const [initial, setInitial] = useState<GameState | null>(null);
 
-  // Сохранение хранится в сжатом виде, поэтому читается асинхронно
   useEffect(() => {
     let alive = true;
     loadGameState().then((s) => alive && setInitial(s));
@@ -145,10 +144,14 @@ function Game({ initial }: { initial: GameState }) {
   const saveInFlight = useRef(false);
   const saveQueued = useRef(false);
 
-  // Автосохранение с объединением очереди: не блокирует интерфейс при серии быстрых пропусков дней
+  // Отложенное фоновое сохранение в окно простоя браузера, чтобы не тормозить серию пропусков дней
   useEffect(() => {
     setSaveStatus('saving');
+    let cancelled = false;
+    let idleHandle: number | null = null;
+
     const flushSave = async () => {
+      if (cancelled) return;
       if (saveInFlight.current) {
         saveQueued.current = true;
         return;
@@ -157,15 +160,31 @@ function Game({ initial }: { initial: GameState }) {
       do {
         saveQueued.current = false;
         const ok = await saveGameState(latest.current);
-        setSaveStatus(ok ? 'saved' : 'error');
-      } while (saveQueued.current);
+        if (!cancelled) {
+          setSaveStatus(ok ? 'saved' : 'error');
+        }
+      } while (saveQueued.current && !cancelled);
       saveInFlight.current = false;
     };
 
-    const t = setTimeout(() => {
-      void flushSave();
-    }, 900);
-    return () => clearTimeout(t);
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      if ('requestIdleCallback' in window) {
+        idleHandle = window.requestIdleCallback(() => {
+          void flushSave();
+        }, { timeout: 2500 });
+      } else {
+        void flushSave();
+      }
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (idleHandle !== null && 'cancelIdleCallback' in window) {
+        window.cancelIdleCallback(idleHandle);
+      }
+    };
   }, [state]);
 
   // При сворачивании вкладки сохраняем сразу
@@ -323,7 +342,6 @@ function Game({ initial }: { initial: GameState }) {
     const fresh = commit(state, next);
     const summary = summarizeEntries(fresh);
 
-    // Как изменились коэффициенты спроса за период: от самого раннего «было» до последнего «стало»
     const changes = new Map<string, { name: string; from: number; to: number }>();
     const fresher: AdaptationChangeLog[] = next.adaptation.history.filter((h) => h.day > state.day);
     for (let i = fresher.length - 1; i >= 0; i--) {
@@ -665,6 +683,7 @@ function Game({ initial }: { initial: GameState }) {
         <ShopScene
           state={state}
           activeShop={activeShop}
+          totalRevenue={audit.revenue}
           batch={batch}
           onSelectShop={setSelectedShopId}
           onQuickBuy={handleBuy}
@@ -728,7 +747,7 @@ function Game({ initial }: { initial: GameState }) {
           </section>
         )}
 
-        {/* Навигация по разделам учёта (на телефоне перенесена вниз экрана) */}
+        {/* Навигация по разделам учёта */}
         <nav aria-label="Разделы учёта" className="hidden flex-wrap gap-2 border-b border-line pb-3 md:flex">
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
