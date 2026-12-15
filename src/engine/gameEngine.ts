@@ -64,7 +64,13 @@ export function buyStock(
   const shop = state.shops.find((s) => s.id === shopId);
   const product = state.catalog.find((p) => p.id === productId);
 
-  if (!shop || !product || quantity <= 0 || !Number.isInteger(quantity)) {
+  if (
+    !shop ||
+    !product ||
+    !Number.isFinite(quantity) ||
+    !Number.isInteger(quantity) ||
+    quantity <= 0
+  ) {
     return { state, ok: false, error: 'Некорректные параметры закупки' };
   }
 
@@ -153,7 +159,14 @@ export function sellStock(
   const product = state.catalog.find((p) => p.id === productId);
   const inv = shop?.inventory[productId];
 
-  if (!shop || !product || !inv || quantity <= 0 || !Number.isInteger(quantity)) {
+  if (
+    !shop ||
+    !product ||
+    !inv ||
+    !Number.isFinite(quantity) ||
+    !Number.isInteger(quantity) ||
+    quantity <= 0
+  ) {
     return { state, ok: false, error: 'Товар не найден в ассортименте точки' };
   }
 
@@ -214,7 +227,8 @@ export function updateRetailPrice(
   productId: string,
   newPrice: number
 ): GameState {
-  if (newPrice <= 0) return state;
+  if (!Number.isFinite(newPrice) || newPrice <= 0) return state;
+  const roundedPrice = Math.max(1, Math.round(newPrice));
   return {
     ...state,
     shops: state.shops.map((shop) => {
@@ -225,7 +239,7 @@ export function updateRetailPrice(
           ...shop.inventory,
           [productId]: {
             ...shop.inventory[productId],
-            retailPrice: Math.round(newPrice),
+            retailPrice: roundedPrice,
           },
         },
       };
@@ -530,7 +544,6 @@ export function upgradeBusiness(state: GameState): {
       : `Расширение бизнеса до уровня «${cfg.title}»`,
     state.businessCash
   );
-  // Для расширения без нового филиала запись относится к главной точке
   if (!branch2) {
     opening.entries[0] = { ...opening.entries[0], shopId: mainShop.id, shopName: mainShop.name };
   }
@@ -603,8 +616,17 @@ export function transferStock(
   productId: string,
   quantity: number
 ): { state: GameState; ok: boolean; error?: string } {
-  if (fromShopId === toShopId || quantity <= 0) {
-    return { state, ok: false, error: 'Выберите два разных филиала и количество > 0' };
+  if (
+    fromShopId === toShopId ||
+    !Number.isFinite(quantity) ||
+    !Number.isInteger(quantity) ||
+    quantity <= 0
+  ) {
+    return {
+      state,
+      ok: false,
+      error: 'Выберите два разных филиала и целое количество > 0',
+    };
   }
 
   const fromShop = state.shops.find((s) => s.id === fromShopId);
@@ -707,92 +729,25 @@ export function resetDemandAdaptation(state: GameState): GameState {
   };
 }
 
-function runAutomationForShop(state: GameState, shop: Shop): GameState {
-  let current = state;
-
-  for (const rule of current.rules) {
-    if (!rule.enabled) continue;
-    if (rule.shopId !== 'ALL' && rule.shopId !== shop.id) continue;
-
-    const targetProducts = current.catalog.filter(
-      (p) =>
-        isProductUnlocked(p, current.stage) &&
-        (rule.productId === 'ALL' || rule.productId === p.id)
-    );
-
-    for (const product of targetProducts) {
-      const freshShop = current.shops.find((s) => s.id === shop.id);
-      const stock = freshShop?.inventory[product.id]?.stock ?? 0;
-
-      if (stock < rule.minStockThreshold) {
-        const { unitCost } = getUnitPurchaseCost(
-          product,
-          rule.orderQuantity,
-          current.stage
-        );
-        const totalCost = unitCost * rule.orderQuantity;
-
-        if (current.businessCash - totalCost >= rule.minCashReserve) {
-          const res = buyStock(
-            current,
-            shop.id,
-            product.id,
-            rule.orderQuantity,
-            'AUTO_RULE',
-            `Автозакупка: остаток ${stock} шт. < порога ${rule.minStockThreshold} шт. (резерв ${rule.minCashReserve} ₽ соблюдён)`,
-            rule.id
-          );
-          if (res.ok) {
-            current = res.state;
-          }
-        } else {
-          const skipEntry = createEntry(current, {
-            shopId: shop.id,
-            shopName: shop.name,
-            type: 'AUTO_SKIPPED',
-            source: 'AUTO_RULE',
-            productId: product.id,
-            productName: product.name,
-            quantity: rule.orderQuantity,
-            unitPrice: unitCost,
-            cashDelta: 0,
-            ownerDelta: 0,
-            cashAfter: current.businessCash,
-            stockAfter: stock,
-            ruleId: rule.id,
-            comment: `Автозакупка отменена: нужно ${totalCost} ₽ + резерв ${rule.minCashReserve} ₽, в кассе ${current.businessCash} ₽`,
-          });
-          current = {
-            ...current,
-            ledger: [skipEntry, ...current.ledger],
-          };
-        }
-      }
-    }
-  }
-
-  return current;
-}
-
-function applyDailyAdaptation(
-  state: GameState,
+function applyDailyAdaptationForDay(
+  adaptation: GameState['adaptation'],
+  unlockedProducts: ProductCatalogItem[],
+  shops: Shop[],
+  day: number,
   dailySold: Record<string, number>,
   dailyMissed: Record<string, number>
-): GameState {
-  const nextMultipliers = { ...state.adaptation.multipliers };
+): GameState['adaptation'] {
+  const nextMultipliers = { ...adaptation.multipliers };
   const newLogs: AdaptationChangeLog[] = [];
 
-  for (const product of state.catalog) {
-    if (!isProductUnlocked(product, state.stage)) continue;
-
+  for (const product of unlockedProducts) {
     const oldMult = nextMultipliers[product.id] ?? 1.0;
     const missed = dailyMissed[product.id] ?? 0;
     const sold = dailySold[product.id] ?? 0;
 
-    // Средняя наценка по открытым магазинам
     let priceSum = 0;
     let shopCount = 0;
-    for (const shop of state.shops) {
+    for (const shop of shops) {
       const inv = shop.inventory[product.id];
       if (inv) {
         priceSum += inv.retailPrice;
@@ -824,7 +779,7 @@ function applyDailyAdaptation(
       if (newMult !== oldMult) {
         nextMultipliers[product.id] = newMult;
         newLogs.push({
-          day: state.day,
+          day,
           productId: product.id,
           productName: product.name,
           oldMultiplier: oldMult,
@@ -835,12 +790,11 @@ function applyDailyAdaptation(
     }
   }
 
+  if (newLogs.length === 0) return adaptation;
+
   return {
-    ...state,
-    adaptation: {
-      multipliers: nextMultipliers,
-      history: [...newLogs, ...state.adaptation.history].slice(0, 100),
-    },
+    multipliers: nextMultipliers,
+    history: [...newLogs, ...adaptation.history].slice(0, 100),
   };
 }
 
@@ -849,37 +803,65 @@ export function simulateDays(
   daysCount: number,
   rng: () => number = Math.random
 ): GameState {
-  let current = initialState;
+  if (!Number.isFinite(daysCount) || daysCount <= 0) return initialState;
+
+  const unlockedProducts = initialState.catalog.filter((p) =>
+    isProductUnlocked(p, initialState.stage)
+  );
+  if (unlockedProducts.length === 0) return initialState;
+
+  // Рабочая копия магазинов для O(N) симуляции без квадратичного копирования массива журнала
+  const workingShops: Shop[] = initialState.shops.map((shop) => {
+    const clonedInventory: Shop['inventory'] = {};
+    for (const [id, item] of Object.entries(shop.inventory)) {
+      clonedInventory[id] = { ...item };
+    }
+    return {
+      ...shop,
+      inventory: clonedInventory,
+    };
+  });
+
+  let day = initialState.day;
+  let businessCash = initialState.businessCash;
+  let reputation = initialState.reputation;
+  let adaptation = initialState.adaptation;
+  const newEntries: LedgerEntry[] = [];
+  const batchTimestamp = new Date().toISOString();
+  let seq = initialState.ledger.length + 1;
+
+  const pushEntry = (
+    params: Omit<LedgerEntry, 'id' | 'day' | 'timestamp'>
+  ) => {
+    newEntries.push({
+      id: `op_${day}_${seq++}_${Math.random().toString(36).slice(2, 6)}`,
+      day,
+      timestamp: batchTimestamp,
+      ...params,
+    });
+  };
 
   for (let d = 0; d < daysCount; d++) {
-    current = {
-      ...current,
-      day: current.day + 1,
-    };
+    day += 1;
 
     const dailySold: Record<string, number> = {};
     const dailyMissed: Record<string, number> = {};
 
-    const unlockedProducts = current.catalog.filter((p) =>
-      isProductUnlocked(p, current.stage)
+    const weights = unlockedProducts.map(
+      (p) => adaptation.multipliers[p.id] ?? 1.0
     );
+    const totalWeight = weights.reduce((acc, w) => acc + w, 0);
 
-    for (const shop of current.shops) {
+    for (const shop of workingShops) {
       // 1. Поток покупателей за день
-      const reputationFactor = 0.65 + (current.reputation / 100) * 0.75;
+      const reputationFactor = 0.65 + (reputation / 100) * 0.75;
       const variance = 0.85 + rng() * 0.3;
       const visitors = Math.max(
         3,
         Math.round(shop.baseFootTraffic * reputationFactor * variance)
       );
 
-      const weights = unlockedProducts.map(
-        (p) => current.adaptation.multipliers[p.id] ?? 1.0
-      );
-      const totalWeight = weights.reduce((acc, w) => acc + w, 0);
-
       for (let v = 0; v < visitors; v++) {
-        // Выбор товара пропорционально коэффициентам адаптации спроса
         let roll = rng() * totalWeight;
         let chosen = unlockedProducts[0];
         for (let i = 0; i < unlockedProducts.length; i++) {
@@ -890,19 +872,19 @@ export function simulateDays(
           }
         }
 
-        const freshShop = current.shops.find((s) => s.id === shop.id)!;
-        const inv = freshShop.inventory[chosen.id] ?? {
-          productId: chosen.id,
-          stock: 0,
-          retailPrice: chosen.baseRetailPrice,
-        };
+        let inv = shop.inventory[chosen.id];
+        if (!inv) {
+          inv = {
+            productId: chosen.id,
+            stock: 0,
+            retailPrice: chosen.baseRetailPrice,
+          };
+          shop.inventory[chosen.id] = inv;
+        }
 
         const priceRatio = inv.retailPrice / chosen.baseRetailPrice;
         if (priceRatio > 1.55) {
-          current = {
-            ...current,
-            reputation: clamp(Number((current.reputation - 0.15).toFixed(2)), 0, 100),
-          };
+          reputation = clamp(Number((reputation - 0.15).toFixed(2)), 0, 100);
           continue;
         }
 
@@ -913,23 +895,32 @@ export function simulateDays(
 
         if (inv.stock > 0) {
           const actualQty = Math.min(desiredQty, inv.stock);
-          const saleRes = sellStock(
-            current,
-            shop.id,
-            chosen.id,
-            actualQty,
-            'SIMULATION'
-          );
-          if (saleRes.ok) {
-            current = {
-              ...saleRes.state,
-              reputation: clamp(Number((saleRes.state.reputation + 0.12).toFixed(2)), 0, 100),
-            };
-            dailySold[chosen.id] = (dailySold[chosen.id] ?? 0) + actualQty;
-          }
+          const revenue = inv.retailPrice * actualQty;
+          businessCash += revenue;
+          inv.stock -= actualQty;
+          reputation = clamp(Number((reputation + 0.12).toFixed(2)), 0, 100);
+          dailySold[chosen.id] = (dailySold[chosen.id] ?? 0) + actualQty;
+
+          pushEntry({
+            shopId: shop.id,
+            shopName: shop.name,
+            type: 'SALE',
+            source: 'SIMULATION',
+            productId: chosen.id,
+            productName: chosen.name,
+            quantity: actualQty,
+            unitPrice: inv.retailPrice,
+            cashDelta: revenue,
+            ownerDelta: 0,
+            cashAfter: businessCash,
+            stockAfter: inv.stock,
+            comment: `Продажа ${actualQty} шт. по ${inv.retailPrice} ₽`,
+          });
         } else {
-          // Товар закончился — фиксируем упущенный спрос
-          const missedEntry = createEntry(current, {
+          reputation = clamp(Number((reputation - 0.5).toFixed(2)), 0, 100);
+          dailyMissed[chosen.id] = (dailyMissed[chosen.id] ?? 0) + 1;
+
+          pushEntry({
             shopId: shop.id,
             shopName: shop.name,
             type: 'MISSED_SALE',
@@ -940,59 +931,138 @@ export function simulateDays(
             unitPrice: inv.retailPrice,
             cashDelta: 0,
             ownerDelta: 0,
-            cashAfter: current.businessCash,
+            cashAfter: businessCash,
             stockAfter: 0,
             comment: `Упущенный спрос: «${chosen.name}» отсутствует на полке`,
           });
-
-          current = {
-            ...current,
-            reputation: clamp(Number((current.reputation - 0.5).toFixed(2)), 0, 100),
-            ledger: [missedEntry, ...current.ledger],
-          };
-          dailyMissed[chosen.id] = (dailyMissed[chosen.id] ?? 0) + 1;
         }
       }
 
       // 2. Проверка правил автоматизации закупок
-      current = runAutomationForShop(current, shop);
+      for (const rule of initialState.rules) {
+        if (!rule.enabled) continue;
+        if (rule.shopId !== 'ALL' && rule.shopId !== shop.id) continue;
+
+        for (const product of unlockedProducts) {
+          if (rule.productId !== 'ALL' && rule.productId !== product.id) continue;
+
+          let inv = shop.inventory[product.id];
+          const stock = inv?.stock ?? 0;
+
+          if (stock < rule.minStockThreshold) {
+            const { unitCost } = getUnitPurchaseCost(
+              product,
+              rule.orderQuantity,
+              initialState.stage
+            );
+            const totalCost = unitCost * rule.orderQuantity;
+
+            if (
+              Number.isInteger(rule.orderQuantity) &&
+              rule.orderQuantity > 0 &&
+              businessCash - totalCost >= rule.minCashReserve
+            ) {
+              businessCash -= totalCost;
+              const nextStock = stock + rule.orderQuantity;
+              if (inv) {
+                inv.stock = nextStock;
+              } else {
+                inv = {
+                  productId: product.id,
+                  stock: nextStock,
+                  retailPrice: product.baseRetailPrice,
+                };
+                shop.inventory[product.id] = inv;
+              }
+
+              pushEntry({
+                shopId: shop.id,
+                shopName: shop.name,
+                type: 'PURCHASE',
+                source: 'AUTO_RULE',
+                productId: product.id,
+                productName: product.name,
+                quantity: rule.orderQuantity,
+                unitPrice: unitCost,
+                cashDelta: -totalCost,
+                ownerDelta: 0,
+                cashAfter: businessCash,
+                stockAfter: nextStock,
+                ruleId: rule.id,
+                comment: `Автозакупка: остаток ${stock} шт. < порога ${rule.minStockThreshold} шт. (резерв ${rule.minCashReserve} ₽ соблюдён)`,
+              });
+            } else {
+              pushEntry({
+                shopId: shop.id,
+                shopName: shop.name,
+                type: 'AUTO_SKIPPED',
+                source: 'AUTO_RULE',
+                productId: product.id,
+                productName: product.name,
+                quantity: rule.orderQuantity,
+                unitPrice: unitCost,
+                cashDelta: 0,
+                ownerDelta: 0,
+                cashAfter: businessCash,
+                stockAfter: stock,
+                ruleId: rule.id,
+                comment: `Автозакупка отменена: нужно ${totalCost} ₽ + резерв ${rule.minCashReserve} ₽, в кассе ${businessCash} ₽`,
+              });
+            }
+          }
+        }
+      }
 
       // 3. Списание ежедневной аренды точки (OPEX)
-      const latestShop = current.shops.find((s) => s.id === shop.id)!;
-      const rentPaid = Math.min(current.businessCash, latestShop.dailyRent);
-      const nextCashAfterRent = current.businessCash - rentPaid;
-      const isPartialRent = rentPaid < latestShop.dailyRent;
+      const rentPaid = Math.min(businessCash, shop.dailyRent);
+      businessCash -= rentPaid;
+      const isPartialRent = rentPaid < shop.dailyRent;
 
-      const opexEntry = createEntry(current, {
-        shopId: latestShop.id,
-        shopName: latestShop.name,
+      if (isPartialRent) {
+        reputation = clamp(Number((reputation - 2).toFixed(2)), 0, 100);
+      }
+
+      pushEntry({
+        shopId: shop.id,
+        shopName: shop.name,
         type: 'OPEX',
         source: 'SIMULATION',
         quantity: 1,
-        unitPrice: latestShop.dailyRent,
+        unitPrice: shop.dailyRent,
         cashDelta: -rentPaid,
         ownerDelta: 0,
-        cashAfter: nextCashAfterRent,
+        cashAfter: businessCash,
         comment: isPartialRent
-          ? `Частичная оплата аренды (${rentPaid} из ${latestShop.dailyRent} ₽ — нехватка в кассе)`
-          : `Ежедневная аренда и содержание точки (${latestShop.dailyRent} ₽)`,
+          ? `Частичная оплата аренды (${rentPaid} из ${shop.dailyRent} ₽ — нехватка в кассе)`
+          : `Ежедневная аренда и содержание точки (${shop.dailyRent} ₽)`,
       });
-
-      current = {
-        ...current,
-        businessCash: nextCashAfterRent,
-        reputation: isPartialRent
-          ? clamp(Number((current.reputation - 2).toFixed(2)), 0, 100)
-          : current.reputation,
-        ledger: [opexEntry, ...current.ledger],
-      };
     }
 
-    // 4. Адаптация коэффициентов спроса по итогам дня (влияет только на будущие дни)
-    current = applyDailyAdaptation(current, dailySold, dailyMissed);
+    // 4. Адаптация коэффициентов спроса по итогам дня
+    adaptation = applyDailyAdaptationForDay(
+      adaptation,
+      unlockedProducts,
+      workingShops,
+      day,
+      dailySold,
+      dailyMissed
+    );
   }
 
-  return current;
+  newEntries.reverse();
+
+  return {
+    ...initialState,
+    day,
+    businessCash,
+    reputation,
+    shops: workingShops,
+    adaptation,
+    ledger:
+      newEntries.length > 0
+        ? [...newEntries, ...initialState.ledger]
+        : initialState.ledger,
+  };
 }
 
 export interface LedgerReconciliation {
