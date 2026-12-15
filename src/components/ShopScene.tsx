@@ -234,12 +234,14 @@ function AnimatedTrack({
   duration,
   delay = 0,
   easing = 'ease-in-out',
+  initialOpacity = 0,
   children,
 }: {
   keyframes: Keyframe[];
   duration: number;
   delay?: number;
   easing?: string;
+  initialOpacity?: number;
   children: ReactNode;
 }) {
   const ref = useRef<SVGGElement | null>(null);
@@ -273,7 +275,7 @@ function AnimatedTrack({
   }, [keyframes, duration, delay, easing]);
 
   return (
-    <g ref={ref} style={{ opacity: 0 }}>
+    <g ref={ref} style={{ opacity: initialOpacity }}>
       {children}
     </g>
   );
@@ -286,26 +288,149 @@ function AnimatedTrack({
 const W = 960;
 const H = 352;
 const BUILDING_BOTTOM = 256;
-const SIDEWALK_Y = 276;
+const SIDEWALK_Y = 278;
 
 const SHIRT_COLORS = ['#38bdf8', '#f472b6', '#a78bfa', '#34d399', '#fb923c', '#f87171', '#22d3ee'];
 const PANTS_COLORS = ['#1e293b', '#334155', '#1e3a5f', '#312e81', '#27272a'];
 const HAIR_COLORS = ['#1e293b', '#78350f', '#d97706', '#475569', '#92400e', '#0f172a'];
 const SIGN_NAMES = ['ЦЕНТРАЛЬНЫЙ', 'СЕВЕРНЫЙ', 'ВОКЗАЛЬНЫЙ'];
 
+const DISTANT_SILHOUETTE = [
+  { x: 0, w: 96, h: 142 },
+  { x: 92, w: 118, h: 186 },
+  { x: 204, w: 102, h: 156 },
+  { x: 300, w: 136, h: 204 },
+  { x: 430, w: 110, h: 168 },
+  { x: 534, w: 128, h: 196 },
+  { x: 656, w: 104, h: 150 },
+  { x: 754, w: 122, h: 190 },
+  { x: 870, w: 90, h: 148 },
+];
+
 const SKYLINE = [
-  { w: 112, h: 122, spire: false, roof: 'flat' },
-  { w: 124, h: 170, spire: true, roof: 'gable' },
-  { w: 108, h: 104, spire: false, roof: 'flat' },
-  { w: 130, h: 188, spire: true, roof: 'gable' },
-  { w: 116, h: 142, spire: false, roof: 'flat' },
-  { w: 110, h: 116, spire: false, roof: 'flat' },
-  { w: 132, h: 174, spire: true, roof: 'gable' },
-  { w: 128, h: 132, spire: false, roof: 'flat' },
+  { x: 6, w: 114, h: 118, spire: false },
+  { x: 128, w: 126, h: 166, spire: true },
+  { x: 262, w: 112, h: 104, spire: false },
+  { x: 382, w: 134, h: 184, spire: true },
+  { x: 524, w: 116, h: 136, spire: false },
+  { x: 648, w: 112, h: 112, spire: false },
+  { x: 768, w: 128, h: 172, spire: true },
+  { x: 904, w: 50, h: 126, spire: false },
 ];
 
 function centersFor(state: GameState): number[] {
   return state.stage === 'CHAIN' ? [175, 480, 785] : [480];
+}
+
+function propsLayoutFor(stage: GameState['stage']): { trees: number[]; lamps: number[] } {
+  if (stage === 'CHAIN') {
+    return { trees: [22, 938], lamps: [328, 632] };
+  }
+  if (stage === 'MINIMARKET') {
+    return { trees: [68, 224, 736, 892], lamps: [146, 814] };
+  }
+  return { trees: [72, 248, 712, 888], lamps: [160, 800] };
+}
+
+function SkylineBuilding({
+  x,
+  w,
+  h,
+  spire,
+  index,
+}: {
+  x: number;
+  w: number;
+  h: number;
+  spire: boolean;
+  index: number;
+}) {
+  const topY = BUILDING_BOTTOM - h;
+  const winW = 6;
+  const winH = 9;
+  const gapX = 10;
+  const gapY = 12;
+  const padX = 12;
+  const padTop = 14;
+  const padBottom = 18;
+
+  const cols = Math.max(1, Math.floor((w - padX * 2 + gapX) / (winW + gapX)));
+  const gridW = cols * winW + (cols - 1) * gapX;
+  const startX = x + (w - gridW) / 2;
+
+  const rows = Math.max(1, Math.floor((h - padTop - padBottom + gapY) / (winH + gapY)));
+  const startY = topY + padTop;
+
+  const windows: { wx: number; wy: number; lit: boolean; key: string }[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const lit =
+        (index * 7 + r * 13 + c * 5) % 5 === 0 ||
+        (index + r * 3 + c * 7) % 11 === 0;
+      windows.push({
+        wx: startX + c * (winW + gapX),
+        wy: startY + r * (winH + gapY),
+        lit,
+        key: `${r}_${c}`,
+      });
+    }
+  }
+
+  return (
+    <g>
+      {spire && (
+        <>
+          <rect
+            x={x + w / 2 - 14}
+            y={topY - 9}
+            width="28"
+            height="6"
+            rx="1.5"
+            fill="#162145"
+          />
+          <line
+            x1={x + w / 2}
+            y1={topY - 9}
+            x2={x + w / 2}
+            y2={topY - 24}
+            stroke="#3b4d7a"
+            strokeWidth="2"
+          />
+          <circle cx={x + w / 2} cy={topY - 25} r="2" fill="#fb7185" opacity="0.85" />
+        </>
+      )}
+      <rect
+        x={x}
+        y={topY}
+        width={w}
+        height={h}
+        rx="2"
+        fill="#101833"
+        stroke="#1b2750"
+        strokeWidth="1"
+      />
+      <rect
+        x={x - 2}
+        y={topY - 4}
+        width={w + 4}
+        height="5"
+        rx="1.5"
+        fill="#1b2852"
+      />
+      {windows.map((win) => (
+        <rect
+          key={win.key}
+          x={win.wx}
+          y={win.wy}
+          width={winW}
+          height={winH}
+          rx="1"
+          fill={win.lit ? '#ffd23f' : '#18244a'}
+          opacity={win.lit ? 0.44 : 0.95}
+        />
+      ))}
+    </g>
+  );
 }
 
 function Shelves({
@@ -378,20 +503,19 @@ function Shelves({
                 opacity={k < filled ? 1 : 0.65}
               />
             ))}
-            {/* Мини-ценник под полкой */}
             <rect
-              x={cx - 11}
+              x={cx - 12}
               y={y + r * rh + rh - 8}
-              width="22"
-              height="7"
+              width="24"
+              height="7.5"
               rx="1.5"
               fill={stock > 0 ? '#ffd23f' : '#33426b'}
             />
             <text
               x={cx}
-              y={y + r * rh + rh - 2.3}
+              y={y + r * rh + rh - 2.2}
               textAnchor="middle"
-              fontSize="5.5"
+              fontSize="5.6"
               fontWeight="700"
               fill={stock > 0 ? '#0b1020' : '#94a3b8'}
             >
@@ -431,19 +555,19 @@ function Storefront({
 
   const g =
     stage === 'KIOSK'
-      ? { w: 224, top: 142 }
+      ? { w: 232, top: 136 }
       : stage === 'MINIMARKET'
-        ? { w: 360, top: 88 }
-        : { w: 266, top: 104 };
+        ? { w: 368, top: 86 }
+        : { w: 264, top: 102 };
   const left = cx - g.w / 2;
   const bottom = BUILDING_BOTTOM;
 
   const win =
     stage === 'KIOSK'
-      ? { x: left + 16, y: g.top + 38, w: g.w - 32, h: 56 }
+      ? { x: left + 16, y: g.top + 36, w: g.w - 32, h: 60 }
       : stage === 'MINIMARKET'
-        ? { x: left + 16, y: g.top + 48, w: 218, h: 98 }
-        : { x: left + 14, y: g.top + 42, w: 162, h: 88 };
+        ? { x: left + 16, y: g.top + 48, w: 232, h: 102 }
+        : { x: left + 14, y: g.top + 42, w: 164, h: 90 };
 
   const signName =
     stage === 'KIOSK'
@@ -455,6 +579,9 @@ function Storefront({
   const statusText = totalStock === 0 ? 'ПУСТО' : hasEmpty ? 'ДЕФИЦИТ' : 'ОТКРЫТО';
   const statusBg =
     totalStock === 0 ? '#be123c' : hasEmpty ? '#b45309' : '#047857';
+
+  const awningCols = 8;
+  const stripeW = g.w / awningCols;
 
   return (
     <g
@@ -471,7 +598,7 @@ function Storefront({
       }}
       style={{
         cursor: 'pointer',
-        opacity: active || state.shops.length === 1 ? 1 : 0.9,
+        opacity: active || state.shops.length === 1 ? 1 : 0.92,
       }}
     >
       {/* Рамка выбора точки в режиме сети */}
@@ -496,9 +623,9 @@ function Storefront({
         width={g.w}
         height={bottom - g.top}
         rx="7"
-        fill="#19233e"
+        fill="#172038"
         stroke={active ? '#ffd23f' : '#3b4d7a'}
-        strokeWidth={active ? 2.2 : 1.5}
+        strokeWidth={active ? 2 : 1.5}
       />
       {/* Цоколь здания */}
       <rect
@@ -507,31 +634,25 @@ function Storefront({
         width={g.w}
         height="12"
         rx="2"
-        fill="#10172b"
+        fill="#0f1629"
       />
 
       {stage === 'KIOSK' ? (
         <>
-          {/* Крыша и карниз ларька */}
-          <rect x={left - 6} y={g.top - 5} width={g.w + 12} height="8" rx="3" fill="#2b3a63" />
-          {/* Полосатый маркизный козырёк */}
-          {Array.from({ length: 8 }).map((_, i) => (
-            <rect
-              key={i}
-              x={left + (i * g.w) / 8}
-              y={g.top + 3}
-              width={g.w / 8}
-              height={24}
-              fill={i % 2 === 0 ? '#ffd23f' : '#f8fafc'}
-            />
-          ))}
-          <rect x={left} y={g.top + 27} width={g.w} height="4" fill="#0b1020" opacity="0.28" />
-
           {/* Вывеска над ларьком */}
-          <rect x={cx - 78} y={g.top - 28} width="156" height="20" rx="6" fill="#131c36" stroke="#3b4d7a" />
+          <rect
+            x={cx - 88}
+            y={g.top - 28}
+            width="176"
+            height="21"
+            rx="6"
+            fill="#121a30"
+            stroke="#3b4d7a"
+            strokeWidth="1.2"
+          />
           <text
-            x={cx - 28}
-            y={g.top - 14}
+            x={cx - 32}
+            y={g.top - 13.5}
             textAnchor="middle"
             fontSize="12"
             fontWeight="700"
@@ -540,16 +661,16 @@ function Storefront({
             {signName}
           </text>
           <rect
-            x={cx + 12}
-            y={g.top - 25}
-            width="60"
+            x={cx + 16}
+            y={g.top - 24.5}
+            width="64"
             height="14"
             rx="7"
             fill={statusBg}
           />
           <text
-            x={cx + 42}
-            y={g.top - 15.5}
+            x={cx + 48}
+            y={g.top - 15}
             textAnchor="middle"
             fontSize="8"
             fontWeight="700"
@@ -558,26 +679,58 @@ function Storefront({
             {statusText}
           </text>
 
+          {/* Карниз крыши */}
+          <rect
+            x={left - 5}
+            y={g.top - 5}
+            width={g.w + 10}
+            height="7"
+            rx="3"
+            fill="#2b3a63"
+          />
+
+          {/* Полосатый козырёк с волнистым краем */}
+          {Array.from({ length: awningCols }).map((_, i) => {
+            const sx = left + i * stripeW;
+            const fill = i % 2 === 0 ? '#ffd23f' : '#f1f5f9';
+            return (
+              <g key={i}>
+                <rect x={sx} y={g.top + 2} width={stripeW} height={21} fill={fill} />
+                <circle cx={sx + stripeW / 2} cy={g.top + 23} r={stripeW / 2} fill={fill} />
+              </g>
+            );
+          })}
+          <rect x={left} y={g.top + 26} width={g.w} height="4" fill="#0b1020" opacity="0.24" />
+
           {/* Подоконник-прилавок */}
           <rect
-            x={left + 8}
-            y={g.top + 94}
-            width={g.w - 16}
+            x={left + 10}
+            y={g.top + 97}
+            width={g.w - 20}
             height={11}
             rx="3"
-            fill="#3b4c7c"
+            fill="#344573"
           />
-          {/* Уличный меловой штендер слева от ларька */}
-          <g transform={`translate(${left - 24},${bottom})`}>
-            <polygon points="-10,0 -6,-28 6,-28 10,0" fill="#1e293b" stroke="#64748b" strokeWidth="1.2" />
-            <rect x="-7" y="-25" width="14" height="16" rx="1" fill="#0f172a" />
-            <text x="0" y="-15" textAnchor="middle" fontSize="8">☕</text>
-          </g>
+          <line
+            x1={left + 12}
+            y1={g.top + 98}
+            x2={left + g.w - 12}
+            y2={g.top + 98}
+            stroke="#546ba6"
+            strokeWidth="1"
+          />
         </>
       ) : (
         <>
           {/* Карниз крыши */}
-          <rect x={left - 4} y={g.top - 4} width={g.w + 8} height="6" rx="2" fill="#334573" />
+          <rect
+            x={left - 4}
+            y={g.top - 4}
+            width={g.w + 8}
+            height="6"
+            rx="2"
+            fill="#334573"
+          />
           {/* Световая вывеска минимаркета / филиала */}
           <rect
             x={left}
@@ -588,7 +741,7 @@ function Storefront({
             fill="#ffd23f"
           />
           <text
-            x={cx - (stage === 'MINIMARKET' ? 30 : 24)}
+            x={cx - (stage === 'MINIMARKET' ? 32 : 26)}
             y={g.top + (stage === 'MINIMARKET' ? 22 : 19)}
             textAnchor="middle"
             fontSize={stage === 'MINIMARKET' ? 14 : 11}
@@ -598,15 +751,15 @@ function Storefront({
             {signName}
           </text>
           <rect
-            x={left + g.w - 66}
+            x={left + g.w - 68}
             y={g.top + (stage === 'MINIMARKET' ? 9 : 7)}
-            width="58"
+            width="60"
             height="16"
             rx="8"
             fill={statusBg}
           />
           <text
-            x={left + g.w - 37}
+            x={left + g.w - 38}
             y={g.top + (stage === 'MINIMARKET' ? 20 : 18)}
             textAnchor="middle"
             fontSize="8"
@@ -618,9 +771,9 @@ function Storefront({
 
           {/* Входная дверь и кассовая стойка */}
           <rect
-            x={stage === 'MINIMARKET' ? left + g.w - 98 : left + g.w - 76}
+            x={stage === 'MINIMARKET' ? left + g.w - 98 : left + g.w - 74}
             y={g.top + (stage === 'MINIMARKET' ? 48 : 42)}
-            width={stage === 'MINIMARKET' ? 72 : 54}
+            width={stage === 'MINIMARKET' ? 74 : 54}
             height={bottom - g.top - (stage === 'MINIMARKET' ? 48 : 42)}
             rx="4"
             fill="#243359"
@@ -628,9 +781,9 @@ function Storefront({
           />
           <rect
             className={busy ? 'door-active' : undefined}
-            x={stage === 'MINIMARKET' ? left + g.w - 92 : left + g.w - 71}
+            x={stage === 'MINIMARKET' ? left + g.w - 92 : left + g.w - 69}
             y={g.top + (stage === 'MINIMARKET' ? 54 : 48)}
-            width={stage === 'MINIMARKET' ? 60 : 44}
+            width={stage === 'MINIMARKET' ? 62 : 44}
             height={bottom - g.top - (stage === 'MINIMARKET' ? 60 : 54)}
             rx="2"
             fill="#ffd23f"
@@ -639,18 +792,17 @@ function Storefront({
           {/* Силуэт продавца за кассой внутри двери */}
           <g
             transform={`translate(${
-              stage === 'MINIMARKET' ? left + g.w - 62 : left + g.w - 49
-            },${g.top + (stage === 'MINIMARKET' ? 88 : 80)})`}
-            opacity="0.7"
+              stage === 'MINIMARKET' ? left + g.w - 61 : left + g.w - 47
+            },${g.top + (stage === 'MINIMARKET' ? 90 : 82)})`}
           >
-            <circle cx="0" cy="-10" r="5" fill="#f1c9a5" />
-            <rect x="-6" y="-4" width="12" height="14" rx="4" fill="#38bdf8" />
+            <circle cx="0" cy="-10" r="5" fill="#e6b892" />
+            <rect x="-6" y="-4" width="12" height="14" rx="4" fill="#2563eb" />
           </g>
           {/* Вазон с растением у входа */}
-          <g transform={`translate(${left + g.w - 14},${bottom})`}>
-            <polygon points="-7,0 -5,-11 5,-11 7,0" fill="#9a3412" />
-            <circle cx="0" cy="-16" r="7" fill="#15803d" />
-            <circle cx="-4" cy="-14" r="5" fill="#22c55e" />
+          <g transform={`translate(${left + g.w - 13},${bottom})`}>
+            <polygon points="-6,0 -4.5,-10 4.5,-10 6,0" fill="#9a3412" />
+            <circle cx="0" cy="-15" r="6.5" fill="#15803d" />
+            <circle cx="-3.5" cy="-13" r="4.5" fill="#22c55e" />
           </g>
         </>
       )}
@@ -662,12 +814,12 @@ function Storefront({
         width={win.w}
         height={win.h}
         rx="4"
-        fill="#0d152e"
+        fill="#0c1326"
         stroke={busy ? '#ffd23f' : '#38bdf8'}
         strokeWidth={busy ? 1.8 : 1.2}
-        strokeOpacity={busy ? '0.9' : '0.5'}
+        strokeOpacity={busy ? '0.95' : '0.55'}
       />
-      {/* Светильники под потолком витрины */}
+      {/* Светильник под потолком витрины */}
       <line
         x1={win.x + 8}
         y1={win.y + 3}
@@ -675,7 +827,7 @@ function Storefront({
         y2={win.y + 3}
         stroke="#ffd23f"
         strokeWidth="2"
-        strokeOpacity="0.45"
+        strokeOpacity="0.5"
       />
       <Shelves
         x={win.x + 5}
@@ -689,7 +841,7 @@ function Storefront({
   );
 }
 
-/** Крупный детализированный персонаж (~54 px высотой), хорошо читаемый на всей ширине сцены */
+/** Полностью непрозрачный детализированный персонаж (~54 px высотой) */
 function PersonSprite({
   shirt,
   pants,
@@ -709,13 +861,13 @@ function PersonSprite({
     <g transform={`scale(${scale})`}>
       <g className="bob">
         {/* Тень на тротуаре */}
-        <ellipse cx="0" cy="2" rx="12" ry="3.2" fill="#000" opacity="0.34" />
+        <ellipse cx="0" cy="2" rx="11" ry="2.8" fill="#070b17" opacity="0.55" />
 
         {/* Левая нога */}
         <g transform="translate(-3.5,-16)">
           <g className="limb-a">
             <rect x="-2.4" y="0" width="4.8" height="15" rx="2.4" fill={pants} />
-            <ellipse cx="0.6" cy="15.5" rx="3.4" ry="2" fill="#0f172a" />
+            <ellipse cx="0.6" cy="15.5" rx="3.4" ry="2" fill="#0b1020" />
           </g>
         </g>
 
@@ -723,28 +875,23 @@ function PersonSprite({
         <g transform="translate(3.5,-16)">
           <g className="limb-b">
             <rect x="-2.4" y="0" width="4.8" height="15" rx="2.4" fill={pants} />
-            <ellipse cx="0.6" cy="15.5" rx="3.4" ry="2" fill="#0f172a" />
+            <ellipse cx="0.6" cy="15.5" rx="3.4" ry="2" fill="#0b1020" />
           </g>
         </g>
 
         {/* Задняя рука */}
         <g transform="translate(-8,-35)">
           <g className="limb-b">
-            <rect x="-2" y="0" width="4" height="13" rx="2" fill={shirt} opacity="0.85" />
+            <rect x="-2" y="0" width="4" height="13" rx="2" fill={shirt} />
             <circle cx="0" cy="13.5" r="2" fill="#f1c9a5" />
           </g>
         </g>
 
         {/* Туловище */}
         <rect x="-7.5" y="-38" width="15" height="23" rx="6" fill={shirt} />
-        {isOwner && (
-          <>
-            {/* Пиджак и галстук владельца */}
-            <polygon points="-2,-38 2,-38 0,-25" fill="#ffd23f" />
-          </>
-        )}
+        {isOwner && <polygon points="-2,-38 2,-38 0,-25" fill="#ffd23f" />}
 
-        {/* Передняя рука + пакет покупок или кейс владельца */}
+        {/* Передняя рука + пакет покупок */}
         <g transform="translate(8,-35)">
           <g className="limb-a">
             <rect x="-2" y="0" width="4" height="13" rx="2" fill={shirt} />
@@ -758,7 +905,15 @@ function PersonSprite({
                   strokeWidth="1.5"
                 />
                 <rect x="-6.5" y="0" width="13" height="13" rx="2.2" fill={bagColor} />
-                <line x1="-6.5" y1="4" x2="6.5" y2="4" stroke="#0b1020" strokeOpacity="0.22" strokeWidth="1.5" />
+                <line
+                  x1="-6.5"
+                  y1="4"
+                  x2="6.5"
+                  y2="4"
+                  stroke="#0b1020"
+                  strokeOpacity="0.22"
+                  strokeWidth="1.5"
+                />
               </g>
             )}
           </g>
@@ -770,7 +925,6 @@ function PersonSprite({
           d="M-8,-48 C-8,-56 8,-56 8,-48 C4,-51 -4,-51 -8,-48 Z"
           fill={hair}
         />
-        {/* Глаза */}
         <circle cx="-2.5" cy="-46.5" r="1" fill="#0f172a" />
         <circle cx="2.5" cy="-46.5" r="1" fill="#0f172a" />
       </g>
@@ -789,17 +943,13 @@ function TruckSprite({
 }) {
   return (
     <g transform={facingLeft ? 'scale(-1, 1)' : undefined}>
-      {/* Тень */}
-      <ellipse cx="-26" cy="3" rx="52" ry="4" fill="#000" opacity="0.36" />
-      {/* Кузов */}
+      <ellipse cx="-26" cy="3" rx="52" ry="3.5" fill="#070b17" opacity="0.55" />
       <rect x="-80" y="-42" width="66" height="36" rx="5" fill={color} />
       <rect x="-75" y="-37" width="56" height="26" rx="3" fill="#0b1020" opacity="0.18" />
-      {/* Кабина */}
       <path d="M-14,-33 L5,-33 L15,-21 L15,-6 L-14,-6 Z" fill="#e2e8f0" />
       <path d="M-9,-29 L3,-29 L10,-20 L-9,-20 Z" fill="#0c1228" />
-      {/* Фара и луч света */}
       <rect x="13" y="-14" width="3.5" height="5" rx="1" fill="#ffd23f" />
-      <polygon points="16,-14 48,-22 48,-4 16,-9" fill="#ffd23f" opacity="0.16" />
+      <polygon points="16,-14 48,-22 48,-4 16,-9" fill="#ffd23f" opacity="0.14" />
       <text
         x="-47"
         y="-18"
@@ -809,7 +959,6 @@ function TruckSprite({
       >
         {badge}
       </text>
-      {/* Колёса */}
       <circle cx="-60" cy="-4" r="7.5" fill="#0b1020" stroke="#94a3b8" strokeWidth="2.2" />
       <circle cx="-60" cy="-4" r="2.5" fill="#cbd5e1" />
       <circle cx="0" cy="-4" r="7.5" fill="#0b1020" stroke="#94a3b8" strokeWidth="2.2" />
@@ -871,6 +1020,9 @@ function CustomerActor({
   const stopX = doorX + ((index % 3) - 1) * 24;
   const endX = isSale ? (fromLeft ? W + 45 : -45) : startX;
 
+  const approachDir = fromLeft ? 1 : -1;
+  const departDir = isSale ? approachDir : -approachDir;
+
   const walkKeyframes = useMemo<Keyframe[]>(
     () => [
       { transform: `translate(${startX}px, ${SIDEWALK_Y}px)`, opacity: 0, offset: 0 },
@@ -881,6 +1033,15 @@ function CustomerActor({
       { transform: `translate(${endX}px, ${SIDEWALK_Y}px)`, opacity: 0, offset: 1 },
     ],
     [startX, stopX, endX]
+  );
+
+  const facingKeyframes = useMemo<Keyframe[]>(
+    () => [
+      { transform: `scaleX(${approachDir})`, offset: 0 },
+      { transform: `scaleX(${departDir})`, offset: 0.56 },
+      { transform: `scaleX(${departDir})`, offset: 1 },
+    ],
+    [approachDir, departDir]
   );
 
   const badgeKeyframes = useMemo<Keyframe[]>(
@@ -894,15 +1055,31 @@ function CustomerActor({
     [stopX]
   );
 
+  const sprite = (
+    <PersonSprite
+      shirt={SHIRT_COLORS[index % SHIRT_COLORS.length]}
+      pants={PANTS_COLORS[index % PANTS_COLORS.length]}
+      hair={HAIR_COLORS[index % HAIR_COLORS.length]}
+      bagColor={isSale ? '#ffd23f' : undefined}
+    />
+  );
+
   return (
     <g>
       <AnimatedTrack keyframes={walkKeyframes} duration={duration} delay={delay}>
-        <PersonSprite
-          shirt={SHIRT_COLORS[index % SHIRT_COLORS.length]}
-          pants={PANTS_COLORS[index % PANTS_COLORS.length]}
-          hair={HAIR_COLORS[index % HAIR_COLORS.length]}
-          bagColor={isSale ? '#ffd23f' : undefined}
-        />
+        {approachDir === departDir ? (
+          <g transform={approachDir === -1 ? 'scale(-1, 1)' : undefined}>{sprite}</g>
+        ) : (
+          <AnimatedTrack
+            keyframes={facingKeyframes}
+            duration={duration}
+            delay={delay}
+            easing="steps(1, end)"
+            initialOpacity={1}
+          >
+            {sprite}
+          </AnimatedTrack>
+        )}
       </AnimatedTrack>
       <AnimatedTrack keyframes={badgeKeyframes} duration={duration} delay={delay} easing="ease-out">
         <EventBadge text={event.label} tone={isSale ? 'good' : 'bad'} />
@@ -927,23 +1104,23 @@ function DeliveryActor({
 
   const truckKeyframes = useMemo<Keyframe[]>(
     () => [
-      { transform: `translate(-120px, 338px)`, opacity: 0, offset: 0 },
-      { transform: `translate(-120px, 338px)`, opacity: 1, offset: 0.06 },
-      { transform: `translate(${stopX}px, 338px)`, opacity: 1, offset: 0.36 },
-      { transform: `translate(${stopX}px, 338px)`, opacity: 1, offset: 0.7 },
-      { transform: `translate(${W + 130}px, 338px)`, opacity: 1, offset: 0.94 },
-      { transform: `translate(${W + 130}px, 338px)`, opacity: 0, offset: 1 },
+      { transform: `translate(-120px, 340px)`, opacity: 0, offset: 0 },
+      { transform: `translate(-120px, 340px)`, opacity: 1, offset: 0.06 },
+      { transform: `translate(${stopX}px, 340px)`, opacity: 1, offset: 0.36 },
+      { transform: `translate(${stopX}px, 340px)`, opacity: 1, offset: 0.7 },
+      { transform: `translate(${W + 130}px, 340px)`, opacity: 1, offset: 0.94 },
+      { transform: `translate(${W + 130}px, 340px)`, opacity: 0, offset: 1 },
     ],
     [stopX]
   );
 
   const crateKeyframes = useMemo<Keyframe[]>(
     () => [
-      { transform: `translate(${doorX + 26}px, 252px) scale(0.5)`, opacity: 0, offset: 0 },
-      { transform: `translate(${doorX + 26}px, 252px) scale(0.5)`, opacity: 0, offset: 0.38 },
-      { transform: `translate(${doorX + 26}px, 266px) scale(1)`, opacity: 1, offset: 0.5 },
-      { transform: `translate(${doorX + 26}px, 266px) scale(1)`, opacity: 1, offset: 0.85 },
-      { transform: `translate(${doorX + 26}px, 266px) scale(0.9)`, opacity: 0, offset: 1 },
+      { transform: `translate(${doorX + 26}px, 254px) scale(0.5)`, opacity: 0, offset: 0 },
+      { transform: `translate(${doorX + 26}px, 254px) scale(0.5)`, opacity: 0, offset: 0.38 },
+      { transform: `translate(${doorX + 26}px, 268px) scale(1)`, opacity: 1, offset: 0.5 },
+      { transform: `translate(${doorX + 26}px, 268px) scale(1)`, opacity: 1, offset: 0.85 },
+      { transform: `translate(${doorX + 26}px, 268px) scale(0.9)`, opacity: 0, offset: 1 },
     ],
     [doorX]
   );
@@ -998,10 +1175,10 @@ function TransferActor({
 
   const truckKeyframes = useMemo<Keyframe[]>(
     () => [
-      { transform: `translate(${fromX}px, 338px)`, opacity: 0, offset: 0 },
-      { transform: `translate(${fromX}px, 338px)`, opacity: 1, offset: 0.1 },
-      { transform: `translate(${toX}px, 338px)`, opacity: 1, offset: 0.9 },
-      { transform: `translate(${toX}px, 338px)`, opacity: 0, offset: 1 },
+      { transform: `translate(${fromX}px, 340px)`, opacity: 0, offset: 0 },
+      { transform: `translate(${fromX}px, 340px)`, opacity: 1, offset: 0.1 },
+      { transform: `translate(${toX}px, 340px)`, opacity: 1, offset: 0.9 },
+      { transform: `translate(${toX}px, 340px)`, opacity: 0, offset: 1 },
     ],
     [fromX, toX]
   );
@@ -1066,13 +1243,15 @@ function OwnerActor({
   return (
     <g>
       <AnimatedTrack keyframes={walkKeyframes} duration={duration} delay={delay}>
-        <PersonSprite
-          shirt="#7c3aed"
-          pants="#0f172a"
-          hair="#1e293b"
-          bagColor="#c084fc"
-          isOwner
-        />
+        <g transform={isDraw ? 'scale(-1, 1)' : undefined}>
+          <PersonSprite
+            shirt="#7c3aed"
+            pants="#0f172a"
+            hair="#1e293b"
+            bagColor="#c084fc"
+            isOwner
+          />
+        </g>
       </AnimatedTrack>
       <AnimatedTrack keyframes={badgeKeyframes} duration={duration} delay={delay} easing="ease-out">
         <EventBadge text={event.label} tone="owner" />
@@ -1127,6 +1306,7 @@ function SceneSvg({
   playing: boolean;
 }) {
   const centers = centersFor(state);
+  const propsLayout = propsLayoutFor(state.stage);
   const days = batch ? batch.dayTo - batch.dayFrom : 0;
   const itemCount = batch?.items.length ?? 0;
   const { actorDur, maxDelay } = getBatchTiming(itemCount, days);
@@ -1141,8 +1321,6 @@ function SceneSvg({
     return ids;
   }, [playing, batch]);
 
-  let skylineX = 0;
-
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
@@ -1152,23 +1330,30 @@ function SceneSvg({
     >
       <defs>
         <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#0f1738" />
-          <stop offset="0.55" stopColor="#1e356b" />
-          <stop offset="1" stopColor="#355894" />
+          <stop offset="0" stopColor="#0b1128" />
+          <stop offset="0.58" stopColor="#162652" />
+          <stop offset="1" stopColor="#26417a" />
         </linearGradient>
         <linearGradient id="roadGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#19213d" />
-          <stop offset="1" stopColor="#11172c" />
+          <stop offset="0" stopColor="#171f3b" />
+          <stop offset="1" stopColor="#0f1529" />
         </linearGradient>
-        <pattern id="litWindows" width="16" height="18" patternUnits="userSpaceOnUse">
-          <rect x="4" y="5" width="4" height="6" rx="0.5" fill="#ffd23f" opacity=".26" />
-        </pattern>
+        <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#ffd23f" stopOpacity="0.48" />
+          <stop offset="48%" stopColor="#ffd23f" stopOpacity="0.14" />
+          <stop offset="100%" stopColor="#ffd23f" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="lampGlow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#ffd23f" stopOpacity="0.34" />
+          <stop offset="55%" stopColor="#ffd23f" stopOpacity="0.1" />
+          <stop offset="100%" stopColor="#ffd23f" stopOpacity="0" />
+        </radialGradient>
       </defs>
 
       {/* Небо */}
       <rect width={W} height={H} fill="url(#skyGrad)" />
 
-      {/* Несколько звёзд в верхней части неба */}
+      {/* Звёзды */}
       {[
         [95, 26],
         [210, 42],
@@ -1181,76 +1366,73 @@ function SceneSvg({
       ))}
 
       {/* Облака */}
-      <g className="cloud-slow" opacity=".2">
+      <g className="cloud-slow" opacity="0.18">
         <g transform="translate(0,52)">
-          <circle cx="0" cy="0" r="18" fill="#fff" />
-          <circle cx="20" cy="-5" r="22" fill="#fff" />
-          <circle cx="42" cy="2" r="16" fill="#fff" />
+          <circle cx="0" cy="0" r="18" fill="#cbd5e1" />
+          <circle cx="20" cy="-5" r="22" fill="#cbd5e1" />
+          <circle cx="42" cy="2" r="16" fill="#cbd5e1" />
         </g>
       </g>
-      <g className="cloud-mid" opacity=".14">
+      <g className="cloud-mid" opacity="0.12">
         <g transform="translate(0,86)">
-          <circle cx="0" cy="0" r="14" fill="#fff" />
-          <circle cx="17" cy="-3" r="18" fill="#fff" />
-          <circle cx="35" cy="2" r="13" fill="#fff" />
+          <circle cx="0" cy="0" r="14" fill="#cbd5e1" />
+          <circle cx="17" cy="-3" r="18" fill="#cbd5e1" />
+          <circle cx="35" cy="2" r="13" fill="#cbd5e1" />
         </g>
       </g>
 
-      {/* Солнце на гармоничной фиксированной позиции с мягкой пульсацией ореола */}
+      {/* Солнце / луна с мягким радиальным свечением */}
       <g transform="translate(868,54)">
-        <circle className="sun-halo" r="30" fill="#ffd23f" opacity=".18" />
-        <circle r="16" fill="#ffd23f" opacity=".95" />
+        <circle className="sun-halo" r="46" fill="url(#sunGlow)" />
+        <circle r="15" fill="#ffd23f" />
       </g>
 
-      {/* Городской горизонт на заднем плане */}
-      {SKYLINE.map((b, i) => {
-        const x = skylineX;
-        skylineX += b.w + 2;
-        const topY = BUILDING_BOTTOM - b.h;
-        return (
-          <g key={i}>
-            {b.spire && (
-              <line
-                x1={x + b.w / 2}
-                y1={topY}
-                x2={x + b.w / 2}
-                y2={topY - 18}
-                stroke="#3b4d7a"
-                strokeWidth="2"
-              />
-            )}
-            {b.roof === 'gable' && (
-              <polygon
-                points={`${x},${topY} ${x + b.w / 2},${topY - 14} ${x + b.w},${topY}`}
-                fill="#141e3d"
-              />
-            )}
-            <rect x={x} y={topY} width={b.w} height={b.h} fill="#101833" />
-            <rect x={x} y={topY} width={b.w} height={b.h} fill="url(#litWindows)" />
-          </g>
-        );
-      })}
+      {/* Дальний силуэт города для глубины */}
+      {DISTANT_SILHOUETTE.map((d, i) => (
+        <rect
+          key={`dist_${i}`}
+          x={d.x}
+          y={BUILDING_BOTTOM - d.h}
+          width={d.w}
+          height={d.h}
+          fill="#0c132b"
+        />
+      ))}
 
-      {/* Деревья и уличные фонари */}
-      {[56, 326, 634, 904].map((tx) => (
+      {/* Основной городской горизонт с ровными центрированными окнами */}
+      {SKYLINE.map((b, i) => (
+        <SkylineBuilding
+          key={`sky_${i}`}
+          x={b.x}
+          w={b.w}
+          h={b.h}
+          spire={b.spire}
+          index={i}
+        />
+      ))}
+
+      {/* Деревья и уличные фонари в просветах между магазинами */}
+      {propsLayout.trees.map((tx) => (
         <g key={`tree_${tx}`} transform={`translate(${tx},${BUILDING_BOTTOM})`}>
-          <rect x="-3" y="-30" width="6" height="30" fill="#4a3525" />
-          <circle cx="0" cy="-40" r="18" fill="#155e49" />
-          <circle cx="-9" cy="-34" r="13" fill="#1b755b" />
-          <circle cx="9" cy="-35" r="13" fill="#134e3d" />
+          <ellipse cx="0" cy="1" rx="14" ry="2.5" fill="#0b1020" opacity="0.35" />
+          <rect x="-2.8" y="-28" width="5.6" height="28" rx="1.5" fill="#4a3525" />
+          <circle cx="0" cy="-40" r="17" fill="#155e49" />
+          <circle cx="-9" cy="-33" r="12" fill="#1b755b" />
+          <circle cx="9" cy="-34" r="12" fill="#124738" />
         </g>
       ))}
-      {[106, 480, 854].map((lx) => (
+      {propsLayout.lamps.map((lx) => (
         <g key={`lamp_${lx}`} transform={`translate(${lx},${BUILDING_BOTTOM})`}>
-          <rect x="-1.8" y="-56" width="3.6" height="56" fill="#475569" />
-          <path d="M-6,-56 L6,-56 L4,-61 L-4,-61 Z" fill="#1e293b" />
-          <circle cx="0" cy="-55" r="4.5" fill="#ffd23f" />
-          <polygon points="-4,-54 4,-54 22,0 -22,0" fill="#ffd23f" opacity="0.07" />
+          <rect x="-3.5" y="-5" width="7" height="5" rx="1" fill="#334155" />
+          <rect x="-1.6" y="-56" width="3.2" height="52" fill="#475569" />
+          <circle cx="0" cy="-57" r="26" fill="url(#lampGlow)" />
+          <path d="M-5.5,-56 L5.5,-56 L3.5,-61 L-3.5,-61 Z" fill="#1e293b" />
+          <circle cx="0" cy="-55" r="3.8" fill="#ffd23f" />
         </g>
       ))}
 
       {/* Тротуар с плиткой и бордюром */}
-      <rect x="0" y={BUILDING_BOTTOM} width={W} height="28" fill="#2c385c" />
+      <rect x="0" y={BUILDING_BOTTOM} width={W} height="28" fill="#293557" />
       <line x1="0" y1={BUILDING_BOTTOM} x2={W} y2={BUILDING_BOTTOM} stroke="#435587" strokeWidth="1.5" />
       {Array.from({ length: 24 }).map((_, i) => (
         <line
@@ -1259,7 +1441,7 @@ function SceneSvg({
           y1={BUILDING_BOTTOM}
           x2={i * 40 - 10}
           y2={BUILDING_BOTTOM + 28}
-          stroke="#232d4b"
+          stroke="#202a46"
           strokeWidth="1"
         />
       ))}
@@ -1276,38 +1458,6 @@ function SceneSvg({
         strokeWidth="2.5"
         strokeDasharray="28 20"
       />
-
-      {/* Фоновые автомобили на дороге */}
-      <g className="road-car-right">
-        <g transform="translate(0,306)">
-          <rect x="0" y="-16" width="52" height="14" rx="5" fill="#e11d48" />
-          <rect x="11" y="-25" width="28" height="10" rx="4" fill="#fda4af" />
-          <rect x="48" y="-11" width="4" height="4" rx="1" fill="#ffd23f" />
-          <circle cx="12" cy="-2" r="4.5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.5" />
-          <circle cx="40" cy="-2" r="4.5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.5" />
-        </g>
-      </g>
-      <g className="road-car-left">
-        <g transform="translate(0,338)">
-          <rect x="0" y="-16" width="56" height="14" rx="5" fill="#0284c7" />
-          <rect x="14" y="-25" width="28" height="10" rx="4" fill="#bae6fd" />
-          <rect x="0" y="-11" width="4" height="4" rx="1" fill="#ffd23f" />
-          <circle cx="13" cy="-2" r="4.5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.5" />
-          <circle cx="43" cy="-2" r="4.5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.5" />
-        </g>
-      </g>
-
-      {/* Постоянные фоновые прохожие, чтобы улица всегда была живой */}
-      <g className="ambient-walk-r" opacity="0.62">
-        <g transform={`translate(0,${SIDEWALK_Y - 3})`}>
-          <PersonSprite shirt="#64748b" pants="#1e293b" hair="#0f172a" scale={0.88} />
-        </g>
-      </g>
-      <g className="ambient-walk-l" opacity="0.58">
-        <g transform={`translate(0,${SIDEWALK_Y - 3})`}>
-          <PersonSprite shirt="#475569" pants="#0f172a" hair="#78350f" scale={0.86} />
-        </g>
-      </g>
 
       {/* Торговые точки */}
       {centers.map((cx, i) => {
@@ -1327,7 +1477,7 @@ function SceneSvg({
           );
         }
         return (
-          <g key={`lot_${i}`} opacity=".88">
+          <g key={`lot_${i}`} opacity="0.9">
             <rect
               x={cx - 118}
               y={152}
@@ -1335,9 +1485,9 @@ function SceneSvg({
               height="104"
               rx="8"
               fill="#0b1020"
-              fillOpacity=".38"
+              fillOpacity="0.4"
               stroke="#ffd23f"
-              strokeOpacity=".6"
+              strokeOpacity="0.6"
               strokeDasharray="6 6"
             />
             <text x={cx} y={198} textAnchor="middle" fontSize="12" fontWeight="700" fill="#ffd23f">
@@ -1349,6 +1499,46 @@ function SceneSvg({
           </g>
         );
       })}
+
+      {/* Фоновые автомобили на дороге */}
+      <g className="road-car-right">
+        <g transform="translate(0,307)">
+          <ellipse cx="29" cy="1" rx="28" ry="2.8" fill="#070b17" opacity="0.55" />
+          <path d="M2,-5 L6,-14 L18,-15 L25,-22 L43,-22 L50,-14 L57,-12 L58,-5 Z" fill="#e11d48" />
+          <path d="M21,-14 L26,-20 L41,-20 L46,-14 Z" fill="#0f172a" />
+          <rect x="54" y="-10" width="4" height="3.5" rx="1" fill="#ffd23f" />
+          <rect x="2" y="-10" width="3" height="3.5" rx="1" fill="#fda4af" />
+          <circle cx="14" cy="-3" r="5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.6" />
+          <circle cx="14" cy="-3" r="1.8" fill="#cbd5e1" />
+          <circle cx="45" cy="-3" r="5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.6" />
+          <circle cx="45" cy="-3" r="1.8" fill="#cbd5e1" />
+        </g>
+      </g>
+      <g className="road-car-left">
+        <g transform="translate(0,340)">
+          <ellipse cx="30" cy="1" rx="29" ry="2.8" fill="#070b17" opacity="0.55" />
+          <path d="M2,-5 L3,-12 L10,-14 L17,-22 L36,-22 L43,-15 L55,-14 L59,-5 Z" fill="#0284c7" />
+          <path d="M14,-14 L19,-20 L35,-20 L40,-14 Z" fill="#0f172a" />
+          <rect x="2" y="-10" width="4" height="3.5" rx="1" fill="#ffd23f" />
+          <rect x="56" y="-10" width="3" height="3.5" rx="1" fill="#fb7185" />
+          <circle cx="15" cy="-3" r="5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.6" />
+          <circle cx="15" cy="-3" r="1.8" fill="#cbd5e1" />
+          <circle cx="46" cy="-3" r="5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.6" />
+          <circle cx="46" cy="-3" r="1.8" fill="#cbd5e1" />
+        </g>
+      </g>
+
+      {/* Постоянные непрозрачные прохожие на переднем плане тротуара */}
+      <g className="ambient-walk-r">
+        <g transform={`translate(0,${SIDEWALK_Y})`}>
+          <PersonSprite shirt="#38bdf8" pants="#1e293b" hair="#0f172a" scale={0.94} />
+        </g>
+      </g>
+      <g className="ambient-walk-l">
+        <g transform={`translate(0,${SIDEWALK_Y}) scale(-1, 1)`}>
+          <PersonSprite shirt="#fb923c" pants="#1e3a5f" hair="#78350f" scale={0.92} />
+        </g>
+      </g>
 
       {/* Активные события текущего действия или прожитых дней */}
       {playing &&
