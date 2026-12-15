@@ -340,7 +340,10 @@ export function getTotalRevenue(state: GameState): number {
   return sum;
 }
 
-export function canUpgradeBusiness(state: GameState): {
+export function canUpgradeBusiness(
+  state: GameState,
+  precomputedRevenue?: number
+): {
   canUpgrade: boolean;
   nextStage: BusinessStage | null;
   reasons: string[];
@@ -352,7 +355,7 @@ export function canUpgradeBusiness(state: GameState): {
 
   const nextStage = STAGE_ORDER[currentIdx + 1];
   const cfg = STAGE_CONFIG[nextStage];
-  const totalRevenue = getTotalRevenue(state);
+  const totalRevenue = precomputedRevenue ?? getTotalRevenue(state);
   const reasons: string[] = [];
 
   if (state.businessCash < cfg.minCashRequired) {
@@ -512,7 +515,6 @@ export function upgradeBusiness(state: GameState): {
     };
   });
 
-  // При переходе в торговую сеть автоматически открываем 2-й филиал со стартовой поставкой
   let branch2Plan: StarterItem[] = [];
   let branch2: Shop | null = null;
   if (nextStage === 'CHAIN' && updatedShops.length < 2) {
@@ -810,7 +812,6 @@ export function simulateDays(
   );
   if (unlockedProducts.length === 0) return initialState;
 
-  // Рабочая копия магазинов для O(N) симуляции без квадратичного копирования массива журнала
   const workingShops: Shop[] = initialState.shops.map((shop) => {
     const clonedInventory: Shop['inventory'] = {};
     for (const [id, item] of Object.entries(shop.inventory)) {
@@ -828,13 +829,14 @@ export function simulateDays(
   let adaptation = initialState.adaptation;
   const newEntries: LedgerEntry[] = [];
   const batchTimestamp = new Date().toISOString();
+  const batchSeed = Math.random().toString(36).slice(2, 6);
   let seq = initialState.ledger.length + 1;
 
   const pushEntry = (
     params: Omit<LedgerEntry, 'id' | 'day' | 'timestamp'>
   ) => {
     newEntries.push({
-      id: `op_${day}_${seq++}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `op_${day}_${seq++}_${batchSeed}`,
       day,
       timestamp: batchTimestamp,
       ...params,
@@ -853,7 +855,6 @@ export function simulateDays(
     const totalWeight = weights.reduce((acc, w) => acc + w, 0);
 
     for (const shop of workingShops) {
-      // 1. Поток покупателей за день
       const reputationFactor = 0.65 + (reputation / 100) * 0.75;
       const variance = 0.85 + rng() * 0.3;
       const visitors = Math.max(
@@ -938,7 +939,6 @@ export function simulateDays(
         }
       }
 
-      // 2. Проверка правил автоматизации закупок
       for (const rule of initialState.rules) {
         if (!rule.enabled) continue;
         if (rule.shopId !== 'ALL' && rule.shopId !== shop.id) continue;
@@ -1013,7 +1013,6 @@ export function simulateDays(
         }
       }
 
-      // 3. Списание ежедневной аренды точки (OPEX)
       const rentPaid = Math.min(businessCash, shop.dailyRent);
       businessCash -= rentPaid;
       const isPartialRent = rentPaid < shop.dailyRent;
@@ -1038,7 +1037,6 @@ export function simulateDays(
       });
     }
 
-    // 4. Адаптация коэффициентов спроса по итогам дня
     adaptation = applyDailyAdaptationForDay(
       adaptation,
       unlockedProducts,
