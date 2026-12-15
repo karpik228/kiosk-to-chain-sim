@@ -37,19 +37,15 @@ export function isValidGameState(data: unknown): data is GameState {
   );
 }
 
-// ---------- Сжатие ----------
-// Журнал операций быстро растёт (тысячи записей), а у localStorage лимит около 5 МБ.
-// gzip сокращает JSON примерно в 10 раз, поэтому прогресс переживает длинные потоки операций.
-
 const GZIP_PREFIX = 'gz1:';
 
 function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunk = 0x8000;
+  const parts: string[] = [];
+  const chunk = 0x4000;
   for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + chunk)));
   }
-  return btoa(binary);
+  return btoa(parts.join(''));
 }
 
 function base64ToBytes(b64: string): Uint8Array {
@@ -117,8 +113,6 @@ export async function decodeSave(raw: string): Promise<GameState | null> {
     return null;
   }
 }
-
-// ---------- localStorage ----------
 
 export async function loadGameState(): Promise<GameState> {
   try {
