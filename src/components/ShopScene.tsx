@@ -217,11 +217,11 @@ function getBatchTiming(count: number, days: number) {
     return { total: 1950, actorDur: 1650, maxDelay: 250 };
   }
   if (days === 1) {
-    return { total: 2450, actorDur: 1850, maxDelay: 550 };
+    return { total: 2600, actorDur: 1900, maxDelay: 600 };
   }
-  const total = 2950;
-  const actorDur = 1900;
-  const maxDelay = count > 1 ? 950 : 0;
+  const total = 3100;
+  const actorDur = 1950;
+  const maxDelay = count > 1 ? 1050 : 0;
   return { total, actorDur, maxDelay };
 }
 
@@ -290,9 +290,9 @@ const H = 352;
 const BUILDING_BOTTOM = 256;
 const SIDEWALK_Y = 278;
 
-const SHIRT_COLORS = ['#38bdf8', '#f472b6', '#a78bfa', '#34d399', '#fb923c', '#f87171', '#22d3ee'];
+const SHIRT_COLORS = ['#0284c7', '#e11d48', '#7c3aed', '#059669', '#ea580c', '#dc2626', '#0891b2'];
 const PANTS_COLORS = ['#1e293b', '#334155', '#1e3a5f', '#312e81', '#27272a'];
-const HAIR_COLORS = ['#1e293b', '#78350f', '#d97706', '#475569', '#92400e', '#0f172a'];
+const HAIR_COLORS = ['#1e293b', '#78350f', '#b45309', '#475569', '#92400e', '#0f172a'];
 const SIGN_NAMES = ['ЦЕНТРАЛЬНЫЙ', 'СЕВЕРНЫЙ', 'ВОКЗАЛЬНЫЙ'];
 
 const DISTANT_SILHOUETTE = [
@@ -318,6 +318,54 @@ const SKYLINE = [
   { x: 904, w: 50, h: 126, spire: false },
 ];
 
+const BUILDING_TONES = ['#3b5278', '#46608a', '#354b6e', '#4c6794', '#3d557d'];
+
+interface BuildingWindowSlot {
+  wx: number;
+  wy: number;
+  lit: boolean;
+  key: string;
+}
+
+function getBuildingWindows(
+  b: (typeof SKYLINE)[number],
+  index: number
+): BuildingWindowSlot[] {
+  const topY = BUILDING_BOTTOM - b.h;
+  const winW = 6;
+  const winH = 9;
+  const gapX = 10;
+  const gapY = 12;
+  const padX = 10;
+  const padTop = 14;
+  const padBottom = 18;
+
+  const cols = Math.max(1, Math.floor((b.w - padX * 2 + gapX) / (winW + gapX)));
+  const gridW = cols * winW + (cols - 1) * gapX;
+  const startX = b.x + (b.w - gridW) / 2;
+
+  const rows = Math.max(1, Math.floor((b.h - padTop - padBottom + gapY) / (winH + gapY)));
+  const startY = topY + padTop;
+
+  const slots: BuildingWindowSlot[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const lit =
+        (index * 7 + r * 13 + c * 5) % 5 === 0 ||
+        (index + r * 3 + c * 7) % 11 === 0;
+      slots.push({
+        wx: startX + c * (winW + gapX),
+        wy: startY + r * (winH + gapY),
+        lit,
+        key: `${index}_${r}_${c}`,
+      });
+    }
+  }
+  return slots;
+}
+
+const SKYLINE_WINDOWS = SKYLINE.map((b, i) => getBuildingWindows(b, i));
+
 function centersFor(state: GameState): number[] {
   return state.stage === 'CHAIN' ? [175, 480, 785] : [480];
 }
@@ -333,100 +381,67 @@ function propsLayoutFor(stage: GameState['stage']): { trees: number[]; lamps: nu
 }
 
 function SkylineBuilding({
-  x,
-  w,
-  h,
-  spire,
+  b,
   index,
 }: {
-  x: number;
-  w: number;
-  h: number;
-  spire: boolean;
+  b: (typeof SKYLINE)[number];
   index: number;
 }) {
-  const topY = BUILDING_BOTTOM - h;
-  const winW = 6;
-  const winH = 9;
-  const gapX = 10;
-  const gapY = 12;
-  const padX = 12;
-  const padTop = 14;
-  const padBottom = 18;
-
-  const cols = Math.max(1, Math.floor((w - padX * 2 + gapX) / (winW + gapX)));
-  const gridW = cols * winW + (cols - 1) * gapX;
-  const startX = x + (w - gridW) / 2;
-
-  const rows = Math.max(1, Math.floor((h - padTop - padBottom + gapY) / (winH + gapY)));
-  const startY = topY + padTop;
-
-  const windows: { wx: number; wy: number; lit: boolean; key: string }[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const lit =
-        (index * 7 + r * 13 + c * 5) % 5 === 0 ||
-        (index + r * 3 + c * 7) % 11 === 0;
-      windows.push({
-        wx: startX + c * (winW + gapX),
-        wy: startY + r * (winH + gapY),
-        lit,
-        key: `${r}_${c}`,
-      });
-    }
-  }
+  const topY = BUILDING_BOTTOM - b.h;
+  const wallFill = BUILDING_TONES[index % BUILDING_TONES.length];
+  const windows = SKYLINE_WINDOWS[index];
 
   return (
     <g>
-      {spire && (
+      {b.spire && (
         <>
           <rect
-            x={x + w / 2 - 14}
+            x={b.x + b.w / 2 - 14}
             y={topY - 9}
             width="28"
             height="6"
             rx="1.5"
-            fill="#162145"
+            fill="#2b3f63"
           />
           <line
-            x1={x + w / 2}
+            x1={b.x + b.w / 2}
             y1={topY - 9}
-            x2={x + w / 2}
+            x2={b.x + b.w / 2}
             y2={topY - 24}
-            stroke="#3b4d7a"
+            stroke="#334155"
             strokeWidth="2"
           />
-          <circle cx={x + w / 2} cy={topY - 25} r="2" fill="#fb7185" opacity="0.85" />
+          <circle cx={b.x + b.w / 2} cy={topY - 25} r="2" fill="#e11d48" />
         </>
       )}
       <rect
-        x={x}
+        x={b.x}
         y={topY}
-        width={w}
-        height={h}
+        width={b.w}
+        height={b.h}
         rx="2"
-        fill="#101833"
-        stroke="#1b2750"
+        fill={wallFill}
+        stroke="#2a3d5e"
         strokeWidth="1"
       />
       <rect
-        x={x - 2}
+        x={b.x - 2}
         y={topY - 4}
-        width={w + 4}
+        width={b.w + 4}
         height="5"
         rx="1.5"
-        fill="#1b2852"
+        fill="#5a76a3"
       />
       {windows.map((win) => (
         <rect
           key={win.key}
           x={win.wx}
           y={win.wy}
-          width={winW}
-          height={winH}
+          width={6}
+          height={9}
           rx="1"
-          fill={win.lit ? '#ffd23f' : '#18244a'}
-          opacity={win.lit ? 0.44 : 0.95}
+          fill="#bae6fd"
+          opacity="0.72"
         />
       ))}
     </g>
@@ -598,7 +613,7 @@ function Storefront({
       }}
       style={{
         cursor: 'pointer',
-        opacity: active || state.shops.length === 1 ? 1 : 0.92,
+        opacity: active || state.shops.length === 1 ? 1 : 0.94,
       }}
     >
       {/* Рамка выбора точки в режиме сети */}
@@ -611,8 +626,7 @@ function Storefront({
           rx="11"
           fill="none"
           stroke="#ffd23f"
-          strokeWidth="2.2"
-          strokeOpacity="0.9"
+          strokeWidth="2.4"
         />
       )}
 
@@ -623,8 +637,8 @@ function Storefront({
         width={g.w}
         height={bottom - g.top}
         rx="7"
-        fill="#172038"
-        stroke={active ? '#ffd23f' : '#3b4d7a'}
+        fill="#1e293b"
+        stroke={active ? '#ffd23f' : '#334155'}
         strokeWidth={active ? 2 : 1.5}
       />
       {/* Цоколь здания */}
@@ -634,7 +648,7 @@ function Storefront({
         width={g.w}
         height="12"
         rx="2"
-        fill="#0f1629"
+        fill="#0f172a"
       />
 
       {stage === 'KIOSK' ? (
@@ -647,7 +661,7 @@ function Storefront({
             height="21"
             rx="6"
             fill="#121a30"
-            stroke="#3b4d7a"
+            stroke="#334155"
             strokeWidth="1.2"
           />
           <text
@@ -686,13 +700,13 @@ function Storefront({
             width={g.w + 10}
             height="7"
             rx="3"
-            fill="#2b3a63"
+            fill="#334155"
           />
 
           {/* Полосатый козырёк с волнистым краем */}
           {Array.from({ length: awningCols }).map((_, i) => {
             const sx = left + i * stripeW;
-            const fill = i % 2 === 0 ? '#ffd23f' : '#f1f5f9';
+            const fill = i % 2 === 0 ? '#ffd23f' : '#ffffff';
             return (
               <g key={i}>
                 <rect x={sx} y={g.top + 2} width={stripeW} height={21} fill={fill} />
@@ -700,7 +714,7 @@ function Storefront({
               </g>
             );
           })}
-          <rect x={left} y={g.top + 26} width={g.w} height="4" fill="#0b1020" opacity="0.24" />
+          <rect x={left} y={g.top + 26} width={g.w} height="4" fill="#0b1020" opacity="0.2" />
 
           {/* Подоконник-прилавок */}
           <rect
@@ -709,14 +723,14 @@ function Storefront({
             width={g.w - 20}
             height={11}
             rx="3"
-            fill="#344573"
+            fill="#334155"
           />
           <line
             x1={left + 12}
             y1={g.top + 98}
             x2={left + g.w - 12}
             y2={g.top + 98}
-            stroke="#546ba6"
+            stroke="#64748b"
             strokeWidth="1"
           />
         </>
@@ -729,7 +743,7 @@ function Storefront({
             width={g.w + 8}
             height="6"
             rx="2"
-            fill="#334573"
+            fill="#334155"
           />
           {/* Световая вывеска минимаркета / филиала */}
           <rect
@@ -789,7 +803,7 @@ function Storefront({
             fill="#ffd23f"
             opacity="0.3"
           />
-          {/* Силуэт продавца за кассой внутри двери */}
+          {/* Продавец за кассой внутри двери */}
           <g
             transform={`translate(${
               stage === 'MINIMARKET' ? left + g.w - 61 : left + g.w - 47
@@ -807,7 +821,7 @@ function Storefront({
         </>
       )}
 
-      {/* Панорамная витрина с тёплым внутренним освещением */}
+      {/* Панорамная витрина */}
       <rect
         x={win.x}
         y={win.y}
@@ -817,17 +831,7 @@ function Storefront({
         fill="#0c1326"
         stroke={busy ? '#ffd23f' : '#38bdf8'}
         strokeWidth={busy ? 1.8 : 1.2}
-        strokeOpacity={busy ? '0.95' : '0.55'}
-      />
-      {/* Светильник под потолком витрины */}
-      <line
-        x1={win.x + 8}
-        y1={win.y + 3}
-        x2={win.x + win.w - 8}
-        y2={win.y + 3}
-        stroke="#ffd23f"
-        strokeWidth="2"
-        strokeOpacity="0.5"
+        strokeOpacity={busy ? '0.95' : '0.6'}
       />
       <Shelves
         x={win.x + 5}
@@ -860,8 +864,7 @@ function PersonSprite({
   return (
     <g transform={`scale(${scale})`}>
       <g className="bob">
-        {/* Тень на тротуаре */}
-        <ellipse cx="0" cy="2" rx="11" ry="2.8" fill="#070b17" opacity="0.55" />
+        <ellipse cx="0" cy="2" rx="11" ry="2.6" fill="#0f172a" opacity="0.32" />
 
         {/* Левая нога */}
         <g transform="translate(-3.5,-16)">
@@ -901,18 +904,18 @@ function PersonSprite({
                 <path
                   d="M-4,0 C-4,-4.5 4,-4.5 4,0"
                   fill="none"
-                  stroke="#f8fafc"
+                  stroke="#0f172a"
                   strokeWidth="1.5"
                 />
-                <rect x="-6.5" y="0" width="13" height="13" rx="2.2" fill={bagColor} />
-                <line
-                  x1="-6.5"
-                  y1="4"
-                  x2="6.5"
-                  y2="4"
+                <rect
+                  x="-6.5"
+                  y="0"
+                  width="13"
+                  height="13"
+                  rx="2.2"
+                  fill={bagColor}
                   stroke="#0b1020"
-                  strokeOpacity="0.22"
-                  strokeWidth="1.5"
+                  strokeWidth="0.8"
                 />
               </g>
             )}
@@ -943,13 +946,12 @@ function TruckSprite({
 }) {
   return (
     <g transform={facingLeft ? 'scale(-1, 1)' : undefined}>
-      <ellipse cx="-26" cy="3" rx="52" ry="3.5" fill="#070b17" opacity="0.55" />
+      <ellipse cx="-26" cy="3" rx="52" ry="3.2" fill="#0f172a" opacity="0.42" />
       <rect x="-80" y="-42" width="66" height="36" rx="5" fill={color} />
-      <rect x="-75" y="-37" width="56" height="26" rx="3" fill="#0b1020" opacity="0.18" />
-      <path d="M-14,-33 L5,-33 L15,-21 L15,-6 L-14,-6 Z" fill="#e2e8f0" />
-      <path d="M-9,-29 L3,-29 L10,-20 L-9,-20 Z" fill="#0c1228" />
-      <rect x="13" y="-14" width="3.5" height="5" rx="1" fill="#ffd23f" />
-      <polygon points="16,-14 48,-22 48,-4 16,-9" fill="#ffd23f" opacity="0.14" />
+      <rect x="-75" y="-37" width="56" height="26" rx="3" fill="#0b1020" opacity="0.16" />
+      <path d="M-14,-33 L5,-33 L15,-21 L15,-6 L-14,-6 Z" fill="#f8fafc" />
+      <path d="M-9,-29 L3,-29 L10,-20 L-9,-20 Z" fill="#1e293b" />
+      <rect x="13" y="-14" width="3.5" height="5" rx="1" fill="#e2e8f0" />
       <text
         x="-47"
         y="-18"
@@ -986,7 +988,7 @@ function EventBadge({
             ? '#22d3ee'
             : tone === 'owner'
               ? '#c084fc'
-              : '#e2e8f0';
+              : '#f8fafc';
   return (
     <g>
       <rect x={-w / 2} y={-13} width={w} height={24} rx={12} fill={fill} stroke="#0b1020" strokeWidth="1.2" />
@@ -1309,7 +1311,8 @@ function SceneSvg({
   const propsLayout = propsLayoutFor(state.stage);
   const days = batch ? batch.dayTo - batch.dayFrom : 0;
   const itemCount = batch?.items.length ?? 0;
-  const { actorDur, maxDelay } = getBatchTiming(itemCount, days);
+  const { total, actorDur, maxDelay } = getBatchTiming(itemCount, days);
+  const isDayCycle = playing && days >= 1;
 
   const busyShopIds = useMemo(() => {
     if (!playing || !batch) return new Set<string>();
@@ -1321,6 +1324,80 @@ function SceneSvg({
     return ids;
   }, [playing, batch]);
 
+  const sunsetSkyKeyframes = useMemo<Keyframe[]>(
+    () => [
+      { opacity: 0, offset: 0 },
+      { opacity: 0, offset: 0.22 },
+      { opacity: 0.88, offset: 0.36 },
+      { opacity: 0.15, offset: 0.48 },
+      { opacity: 0.15, offset: 0.72 },
+      { opacity: 0.82, offset: 0.84 },
+      { opacity: 0, offset: 1 },
+    ],
+    []
+  );
+
+  const nightSkyKeyframes = useMemo<Keyframe[]>(
+    () => [
+      { opacity: 0, offset: 0 },
+      { opacity: 0, offset: 0.3 },
+      { opacity: 1, offset: 0.46 },
+      { opacity: 1, offset: 0.74 },
+      { opacity: 0, offset: 0.9 },
+      { opacity: 0, offset: 1 },
+    ],
+    []
+  );
+
+  const daySunKeyframes = useMemo<Keyframe[]>(
+    () => [
+      { transform: 'translate(868px, 54px)', opacity: 1, offset: 0 },
+      { transform: 'translate(868px, 68px)', opacity: 1, offset: 0.22 },
+      { transform: 'translate(868px, 196px)', opacity: 0.3, offset: 0.38 },
+      { transform: 'translate(868px, 236px)', opacity: 0, offset: 0.45 },
+      { transform: 'translate(868px, 236px)', opacity: 0, offset: 0.78 },
+      { transform: 'translate(868px, 186px)', opacity: 0.35, offset: 0.86 },
+      { transform: 'translate(868px, 54px)', opacity: 1, offset: 1 },
+    ],
+    []
+  );
+
+  const nightMoonKeyframes = useMemo<Keyframe[]>(
+    () => [
+      { transform: 'translate(868px, 210px)', opacity: 0, offset: 0 },
+      { transform: 'translate(868px, 190px)', opacity: 0, offset: 0.34 },
+      { transform: 'translate(868px, 54px)', opacity: 1, offset: 0.48 },
+      { transform: 'translate(868px, 54px)', opacity: 1, offset: 0.74 },
+      { transform: 'translate(868px, 195px)', opacity: 0, offset: 0.88 },
+      { transform: 'translate(868px, 210px)', opacity: 0, offset: 1 },
+    ],
+    []
+  );
+
+  const nightLightsKeyframes = useMemo<Keyframe[]>(
+    () => [
+      { opacity: 0, offset: 0 },
+      { opacity: 0, offset: 0.32 },
+      { opacity: 1, offset: 0.46 },
+      { opacity: 1, offset: 0.74 },
+      { opacity: 0, offset: 0.88 },
+      { opacity: 0, offset: 1 },
+    ],
+    []
+  );
+
+  const nightShadeKeyframes = useMemo<Keyframe[]>(
+    () => [
+      { opacity: 0, offset: 0 },
+      { opacity: 0, offset: 0.3 },
+      { opacity: 0.46, offset: 0.46 },
+      { opacity: 0.46, offset: 0.74 },
+      { opacity: 0, offset: 0.9 },
+      { opacity: 0, offset: 1 },
+    ],
+    []
+  );
+
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
@@ -1329,65 +1406,123 @@ function SceneSvg({
       aria-label={`Сцена: ${STAGE_CONFIG[state.stage].title}`}
     >
       <defs>
-        <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#0b1128" />
-          <stop offset="0.58" stopColor="#162652" />
-          <stop offset="1" stopColor="#26417a" />
+        <linearGradient id="skyDay" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#2563eb" />
+          <stop offset="0.55" stopColor="#60a5fa" />
+          <stop offset="1" stopColor="#bae6fd" />
         </linearGradient>
-        <linearGradient id="roadGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#171f3b" />
-          <stop offset="1" stopColor="#0f1529" />
+        <linearGradient id="skySunset" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#1e1b4b" />
+          <stop offset="0.52" stopColor="#be185d" />
+          <stop offset="1" stopColor="#fb923c" />
         </linearGradient>
-        <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ffd23f" stopOpacity="0.48" />
-          <stop offset="48%" stopColor="#ffd23f" stopOpacity="0.14" />
-          <stop offset="100%" stopColor="#ffd23f" stopOpacity="0" />
+        <linearGradient id="skyNight" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#070b1a" />
+          <stop offset="0.58" stopColor="#101d42" />
+          <stop offset="1" stopColor="#1e3469" />
+        </linearGradient>
+        <linearGradient id="roadDay" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#334155" />
+          <stop offset="1" stopColor="#1e293b" />
+        </linearGradient>
+        <radialGradient id="daySunGlow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#fef9c3" stopOpacity="0.9" />
+          <stop offset="45%" stopColor="#fde047" stopOpacity="0.32" />
+          <stop offset="100%" stopColor="#fde047" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="moonGlow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#e2e8f0" stopOpacity="0.4" />
+          <stop offset="55%" stopColor="#94a3b8" stopOpacity="0.12" />
+          <stop offset="100%" stopColor="#94a3b8" stopOpacity="0" />
         </radialGradient>
         <radialGradient id="lampGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ffd23f" stopOpacity="0.34" />
-          <stop offset="55%" stopColor="#ffd23f" stopOpacity="0.1" />
+          <stop offset="0%" stopColor="#ffd23f" stopOpacity="0.42" />
+          <stop offset="55%" stopColor="#ffd23f" stopOpacity="0.12" />
           <stop offset="100%" stopColor="#ffd23f" stopOpacity="0" />
         </radialGradient>
       </defs>
 
-      {/* Небо */}
-      <rect width={W} height={H} fill="url(#skyGrad)" />
+      {/* Дневное небо по умолчанию */}
+      <rect width={W} height={H} fill="url(#skyDay)" />
 
-      {/* Звёзды */}
-      {[
-        [95, 26],
-        [210, 42],
-        [340, 22],
-        [520, 34],
-        [670, 24],
-        [760, 46],
-      ].map(([sx, sy]) => (
-        <circle key={`star_${sx}`} cx={sx} cy={sy} r="1.4" fill="#fff" opacity="0.45" />
-      ))}
+      {/* Закат и ночь появляются только во время проживания дней */}
+      {isDayCycle && (
+        <>
+          <AnimatedTrack keyframes={sunsetSkyKeyframes} duration={total}>
+            <rect width={W} height={H} fill="url(#skySunset)" />
+          </AnimatedTrack>
+          <AnimatedTrack keyframes={nightSkyKeyframes} duration={total}>
+            <rect width={W} height={H} fill="url(#skyNight)" />
+          </AnimatedTrack>
+        </>
+      )}
 
-      {/* Облака */}
-      <g className="cloud-slow" opacity="0.18">
+      {/* Звёзды (только ночью) */}
+      {isDayCycle && (
+        <AnimatedTrack keyframes={nightLightsKeyframes} duration={total}>
+          <g>
+            {[
+              [95, 26],
+              [210, 42],
+              [340, 22],
+              [520, 34],
+              [670, 24],
+              [760, 46],
+              [430, 48],
+              [155, 62],
+            ].map(([sx, sy]) => (
+              <circle key={`star_${sx}`} cx={sx} cy={sy} r="1.5" fill="#fff" opacity="0.85" />
+            ))}
+          </g>
+        </AnimatedTrack>
+      )}
+
+      {/* Солнце днём */}
+      {isDayCycle ? (
+        <AnimatedTrack keyframes={daySunKeyframes} duration={total} initialOpacity={1}>
+          <g>
+            <circle className="sun-halo" r="46" fill="url(#daySunGlow)" />
+            <circle r="17" fill="#fde047" />
+          </g>
+        </AnimatedTrack>
+      ) : (
+        <g transform="translate(868,54)">
+          <circle className="sun-halo" r="46" fill="url(#daySunGlow)" />
+          <circle r="17" fill="#fde047" />
+        </g>
+      )}
+
+      {/* Серебристый полумесяц (только ночью) */}
+      {isDayCycle && (
+        <AnimatedTrack keyframes={nightMoonKeyframes} duration={total}>
+          <g>
+            <circle r="38" fill="url(#moonGlow)" />
+            <path
+              d="M 0,-14 A 14,14 0 0,0 0,14 A 8,14 0 0,1 0,-14 Z"
+              fill="#f8fafc"
+              transform="rotate(-24)"
+            />
+          </g>
+        </AnimatedTrack>
+      )}
+
+      {/* Дневные белые облака */}
+      <g className="cloud-slow" opacity="0.82">
         <g transform="translate(0,52)">
-          <circle cx="0" cy="0" r="18" fill="#cbd5e1" />
-          <circle cx="20" cy="-5" r="22" fill="#cbd5e1" />
-          <circle cx="42" cy="2" r="16" fill="#cbd5e1" />
+          <circle cx="0" cy="0" r="18" fill="#ffffff" />
+          <circle cx="20" cy="-5" r="22" fill="#ffffff" />
+          <circle cx="42" cy="2" r="16" fill="#ffffff" />
         </g>
       </g>
-      <g className="cloud-mid" opacity="0.12">
+      <g className="cloud-mid" opacity="0.68">
         <g transform="translate(0,86)">
-          <circle cx="0" cy="0" r="14" fill="#cbd5e1" />
-          <circle cx="17" cy="-3" r="18" fill="#cbd5e1" />
-          <circle cx="35" cy="2" r="13" fill="#cbd5e1" />
+          <circle cx="0" cy="0" r="14" fill="#ffffff" />
+          <circle cx="17" cy="-3" r="18" fill="#ffffff" />
+          <circle cx="35" cy="2" r="13" fill="#ffffff" />
         </g>
       </g>
 
-      {/* Солнце / луна с мягким радиальным свечением */}
-      <g transform="translate(868,54)">
-        <circle className="sun-halo" r="46" fill="url(#sunGlow)" />
-        <circle r="15" fill="#ffd23f" />
-      </g>
-
-      {/* Дальний силуэт города для глубины */}
+      {/* Дальний силуэт города (дневная воздушная перспектива) */}
       {DISTANT_SILHOUETTE.map((d, i) => (
         <rect
           key={`dist_${i}`}
@@ -1395,45 +1530,37 @@ function SceneSvg({
           y={BUILDING_BOTTOM - d.h}
           width={d.w}
           height={d.h}
-          fill="#0c132b"
+          fill="#688bb8"
         />
       ))}
 
-      {/* Основной городской горизонт с ровными центрированными окнами */}
+      {/* Основной городской горизонт */}
       {SKYLINE.map((b, i) => (
-        <SkylineBuilding
-          key={`sky_${i}`}
-          x={b.x}
-          w={b.w}
-          h={b.h}
-          spire={b.spire}
-          index={i}
-        />
+        <SkylineBuilding key={`sky_${i}`} b={b} index={i} />
       ))}
 
-      {/* Деревья и уличные фонари в просветах между магазинами */}
+      {/* Деревья и дневные уличные фонари */}
       {propsLayout.trees.map((tx) => (
         <g key={`tree_${tx}`} transform={`translate(${tx},${BUILDING_BOTTOM})`}>
-          <ellipse cx="0" cy="1" rx="14" ry="2.5" fill="#0b1020" opacity="0.35" />
-          <rect x="-2.8" y="-28" width="5.6" height="28" rx="1.5" fill="#4a3525" />
-          <circle cx="0" cy="-40" r="17" fill="#155e49" />
-          <circle cx="-9" cy="-33" r="12" fill="#1b755b" />
-          <circle cx="9" cy="-34" r="12" fill="#124738" />
+          <ellipse cx="0" cy="1" rx="14" ry="2.5" fill="#0f172a" opacity="0.25" />
+          <rect x="-2.8" y="-28" width="5.6" height="28" rx="1.5" fill="#6b4423" />
+          <circle cx="0" cy="-40" r="17" fill="#16a34a" />
+          <circle cx="-9" cy="-33" r="12" fill="#22c55e" />
+          <circle cx="9" cy="-34" r="12" fill="#15803d" />
         </g>
       ))}
       {propsLayout.lamps.map((lx) => (
         <g key={`lamp_${lx}`} transform={`translate(${lx},${BUILDING_BOTTOM})`}>
           <rect x="-3.5" y="-5" width="7" height="5" rx="1" fill="#334155" />
           <rect x="-1.6" y="-56" width="3.2" height="52" fill="#475569" />
-          <circle cx="0" cy="-57" r="26" fill="url(#lampGlow)" />
           <path d="M-5.5,-56 L5.5,-56 L3.5,-61 L-3.5,-61 Z" fill="#1e293b" />
-          <circle cx="0" cy="-55" r="3.8" fill="#ffd23f" />
+          <circle cx="0" cy="-55" r="3.6" fill="#e2e8f0" />
         </g>
       ))}
 
       {/* Тротуар с плиткой и бордюром */}
-      <rect x="0" y={BUILDING_BOTTOM} width={W} height="28" fill="#293557" />
-      <line x1="0" y1={BUILDING_BOTTOM} x2={W} y2={BUILDING_BOTTOM} stroke="#435587" strokeWidth="1.5" />
+      <rect x="0" y={BUILDING_BOTTOM} width={W} height="28" fill="#8fa0b5" />
+      <line x1="0" y1={BUILDING_BOTTOM} x2={W} y2={BUILDING_BOTTOM} stroke="#64748b" strokeWidth="1.5" />
       {Array.from({ length: 24 }).map((_, i) => (
         <line
           key={`tile_${i}`}
@@ -1441,23 +1568,58 @@ function SceneSvg({
           y1={BUILDING_BOTTOM}
           x2={i * 40 - 10}
           y2={BUILDING_BOTTOM + 28}
-          stroke="#202a46"
+          stroke="#78889e"
           strokeWidth="1"
         />
       ))}
 
       {/* Дорога и разметка */}
-      <rect x="0" y={BUILDING_BOTTOM + 28} width={W} height={H - (BUILDING_BOTTOM + 28)} fill="url(#roadGrad)" />
-      <line x1="0" y1={BUILDING_BOTTOM + 28} x2={W} y2={BUILDING_BOTTOM + 28} stroke="#47598c" strokeWidth="2.5" />
+      <rect x="0" y={BUILDING_BOTTOM + 28} width={W} height={H - (BUILDING_BOTTOM + 28)} fill="url(#roadDay)" />
+      <line x1="0" y1={BUILDING_BOTTOM + 28} x2={W} y2={BUILDING_BOTTOM + 28} stroke="#cbd5e1" strokeWidth="2.5" />
       <line
         x1="0"
         y1="318"
         x2={W}
         y2="318"
-        stroke="#3b4c7c"
+        stroke="#94a3b8"
+        strokeOpacity="0.65"
         strokeWidth="2.5"
         strokeDasharray="28 20"
       />
+
+      {/* Ночное затемнение фоновой архитектуры + включение окон и фонарей */}
+      {isDayCycle && (
+        <>
+          <AnimatedTrack keyframes={nightShadeKeyframes} duration={total}>
+            <rect width={W} height={H} fill="#070b1a" pointerEvents="none" />
+          </AnimatedTrack>
+          <AnimatedTrack keyframes={nightLightsKeyframes} duration={total}>
+            <g pointerEvents="none">
+              {SKYLINE_WINDOWS.map((wins) =>
+                wins
+                  .filter((w) => w.lit)
+                  .map((win) => (
+                    <rect
+                      key={`n_${win.key}`}
+                      x={win.wx}
+                      y={win.wy}
+                      width={6}
+                      height={9}
+                      rx="1"
+                      fill="#ffd23f"
+                    />
+                  ))
+              )}
+              {propsLayout.lamps.map((lx) => (
+                <g key={`nlamp_${lx}`} transform={`translate(${lx},${BUILDING_BOTTOM})`}>
+                  <circle cx="0" cy="-56" r="28" fill="url(#lampGlow)" />
+                  <circle cx="0" cy="-55" r="3.8" fill="#ffd23f" />
+                </g>
+              ))}
+            </g>
+          </AnimatedTrack>
+        </>
+      )}
 
       {/* Торговые точки */}
       {centers.map((cx, i) => {
@@ -1477,7 +1639,7 @@ function SceneSvg({
           );
         }
         return (
-          <g key={`lot_${i}`} opacity="0.9">
+          <g key={`lot_${i}`} opacity="0.92">
             <rect
               x={cx - 118}
               y={152}
@@ -1485,15 +1647,15 @@ function SceneSvg({
               height="104"
               rx="8"
               fill="#0b1020"
-              fillOpacity="0.4"
+              fillOpacity="0.55"
               stroke="#ffd23f"
-              strokeOpacity="0.6"
+              strokeWidth="1.5"
               strokeDasharray="6 6"
             />
             <text x={cx} y={198} textAnchor="middle" fontSize="12" fontWeight="700" fill="#ffd23f">
               СВОБОДНЫЙ УЧАСТОК
             </text>
-            <text x={cx} y={218} textAnchor="middle" fontSize="11" fill="#cbd5e1">
+            <text x={cx} y={218} textAnchor="middle" fontSize="11" fill="#f8fafc">
               Открыть филиал · {rub(NEW_BRANCH_COST)}
             </text>
           </g>
@@ -1503,10 +1665,10 @@ function SceneSvg({
       {/* Фоновые автомобили на дороге */}
       <g className="road-car-right">
         <g transform="translate(0,307)">
-          <ellipse cx="29" cy="1" rx="28" ry="2.8" fill="#070b17" opacity="0.55" />
+          <ellipse cx="29" cy="1" rx="28" ry="2.8" fill="#070b17" opacity="0.45" />
           <path d="M2,-5 L6,-14 L18,-15 L25,-22 L43,-22 L50,-14 L57,-12 L58,-5 Z" fill="#e11d48" />
-          <path d="M21,-14 L26,-20 L41,-20 L46,-14 Z" fill="#0f172a" />
-          <rect x="54" y="-10" width="4" height="3.5" rx="1" fill="#ffd23f" />
+          <path d="M21,-14 L26,-20 L41,-20 L46,-14 Z" fill="#bae6fd" />
+          <rect x="54" y="-10" width="4" height="3.5" rx="1" fill="#f8fafc" />
           <rect x="2" y="-10" width="3" height="3.5" rx="1" fill="#fda4af" />
           <circle cx="14" cy="-3" r="5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.6" />
           <circle cx="14" cy="-3" r="1.8" fill="#cbd5e1" />
@@ -1516,10 +1678,10 @@ function SceneSvg({
       </g>
       <g className="road-car-left">
         <g transform="translate(0,340)">
-          <ellipse cx="30" cy="1" rx="29" ry="2.8" fill="#070b17" opacity="0.55" />
+          <ellipse cx="30" cy="1" rx="29" ry="2.8" fill="#070b17" opacity="0.45" />
           <path d="M2,-5 L3,-12 L10,-14 L17,-22 L36,-22 L43,-15 L55,-14 L59,-5 Z" fill="#0284c7" />
-          <path d="M14,-14 L19,-20 L35,-20 L40,-14 Z" fill="#0f172a" />
-          <rect x="2" y="-10" width="4" height="3.5" rx="1" fill="#ffd23f" />
+          <path d="M14,-14 L19,-20 L35,-20 L40,-14 Z" fill="#bae6fd" />
+          <rect x="2" y="-10" width="4" height="3.5" rx="1" fill="#f8fafc" />
           <rect x="56" y="-10" width="3" height="3.5" rx="1" fill="#fb7185" />
           <circle cx="15" cy="-3" r="5" fill="#0b1020" stroke="#94a3b8" strokeWidth="1.6" />
           <circle cx="15" cy="-3" r="1.8" fill="#cbd5e1" />
@@ -1531,12 +1693,12 @@ function SceneSvg({
       {/* Постоянные непрозрачные прохожие на переднем плане тротуара */}
       <g className="ambient-walk-r">
         <g transform={`translate(0,${SIDEWALK_Y})`}>
-          <PersonSprite shirt="#38bdf8" pants="#1e293b" hair="#0f172a" scale={0.94} />
+          <PersonSprite shirt="#0284c7" pants="#1e293b" hair="#0f172a" scale={0.94} />
         </g>
       </g>
       <g className="ambient-walk-l">
         <g transform={`translate(0,${SIDEWALK_Y}) scale(-1, 1)`}>
-          <PersonSprite shirt="#fb923c" pants="#1e3a5f" hair="#78350f" scale={0.92} />
+          <PersonSprite shirt="#ea580c" pants="#1e3a5f" hair="#78350f" scale={0.92} />
         </g>
       </g>
 
