@@ -1,9 +1,12 @@
 import type { GameState } from '../types/game';
 import { createInitialState } from './initialData';
 
-export const STORAGE_KEY = 'kiosk_to_chain_save_v1';
+/** Старый ключ: несжатый JSON. Читаем для совместимости, пишем только в v2. */
+export const LEGACY_STORAGE_KEY = 'kiosk_to_chain_save_v1';
+/** Актуальный ключ: JSON, сжатый gzip и закодированный в base64. */
+export const STORAGE_KEY = 'kiosk_to_chain_save_v2';
 
-function isValidGameState(data: unknown): data is GameState {
+export function isValidGameState(data: unknown): data is GameState {
   if (!data || typeof data !== 'object') return false;
   const candidate = data as Partial<GameState>;
   return (
@@ -23,36 +26,102 @@ function isValidGameState(data: unknown): data is GameState {
   );
 }
 
-export function loadGameState(): GameState {
+// ---------- Сжатие ----------
+// Журнал операций быстро растёт (тысячи записей), а у localStorage лимит около 5 МБ.
+// gzip сокращает JSON примерно в 10 раз, поэтому прогресс переживает длинные потоки операций.
+
+const GZIP_PREFIX = 'gz1:';
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function pipeThrough(
+  data: Uint8Array,
+  transform: CompressionStream | DecompressionStream
+): Promise<Uint8Array> {
+  const stream = new Blob([data as BlobPart]).stream().pipeThrough(transform);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** Превращает состояние в строку для хранилища. Без поддержки CompressionStream пишет обычный JSON. */
+export async function encodeSave(state: GameState): Promise<string> {
+  const json = JSON.stringify(state);
+  if (typeof CompressionStream === 'undefined') return json;
+  const packed = await pipeThrough(new TextEncoder().encode(json), new CompressionStream('gzip'));
+  return GZIP_PREFIX + bytesToBase64(packed);
+}
+
+export async function decodeSave(raw: string): Promise<GameState | null> {
+  try {
+    let json = raw;
+    if (raw.startsWith(GZIP_PREFIX)) {
+      if (typeof DecompressionStream === 'undefined') return null;
+      const bytes = await pipeThrough(
+        base64ToBytes(raw.slice(GZIP_PREFIX.length)),
+        new DecompressionStream('gzip')
+      );
+      json = new TextDecoder().decode(bytes);
+    }
+    const parsed: unknown = JSON.parse(json);
+    return isValidGameState(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- localStorage ----------
+
+export async function loadGameState(): Promise<GameState> {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialState();
-    const parsed: unknown = JSON.parse(raw);
-    if (isValidGameState(parsed)) {
-      return parsed;
+    if (raw) {
+      const state = await decodeSave(raw);
+      if (state) return state;
+    }
+    const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy) {
+      const state = await decodeSave(legacy);
+      if (state) return state;
     }
   } catch {
-    // При повреждении данных в хранилище возвращаем чистую игру
+    // Хранилище недоступно или повреждено — начинаем чистую игру
   }
   return createInitialState();
 }
 
-export function saveGameState(state: GameState): void {
+/** Возвращает false, если браузер отказался сохранять (например, переполнена квота). */
+export async function saveGameState(state: GameState): Promise<boolean> {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(STORAGE_KEY, await encodeSave(state));
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    return true;
   } catch {
-    // Игнорируем переполнение квоты localStorage
+    return false;
   }
 }
 
-export function clearSavedGameState(): GameState {
+export async function clearSavedGameState(): Promise<GameState> {
   try {
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch {
     // Игнорируем ошибки доступа к хранилищу
   }
   const fresh = createInitialState();
-  saveGameState(fresh);
+  await saveGameState(fresh);
   return fresh;
 }
 

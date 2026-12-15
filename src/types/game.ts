@@ -6,6 +6,8 @@ export type OperationType =
   | 'OPEX'
   | 'UPGRADE'
   | 'OWNER_DRAW'
+  | 'OWNER_INVEST'
+  | 'TRANSFER'
   | 'MISSED_SALE'
   | 'AUTO_SKIPPED';
 
@@ -51,6 +53,7 @@ export interface LedgerEntry {
   ownerDelta: number;     // Изменение личного кошелька игрока
   cashAfter: number;      // Остаток в кассе сразу после операции
   stockAfter?: number;    // Остаток товара в магазине после операции
+  ruleId?: string;        // Правило автоматизации, породившее операцию
   comment: string;
 }
 

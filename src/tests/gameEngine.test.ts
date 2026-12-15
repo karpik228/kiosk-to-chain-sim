@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buyStock,
   canUpgradeBusiness,
+  investFromOwner,
   openNewBranch,
   reconcileLedger,
   resetDemandAdaptation,
@@ -11,7 +12,15 @@ import {
   upgradeBusiness,
   withdrawToOwner,
 } from '../engine/gameEngine';
-import { createInitialState } from '../engine/initialData';
+import { createInitialState, NEW_BRANCH_COST } from '../engine/initialData';
+import {
+  buildDailySeries,
+  getRuleStats,
+  isBankrupt,
+  ledgerToCsv,
+  summarizeEntries,
+} from '../engine/analytics';
+import { decodeSave, encodeSave } from '../engine/storage';
 
 describe('Экономика, автоматизация и адаптация бизнеса', () => {
   it('стартовое состояние сходится по журналу операций без расхождений', () => {
@@ -192,6 +201,15 @@ describe('Экономика, автоматизация и адаптация �
     expect(withBranch3.ok).toBe(true);
     expect(withBranch3.state.shops).toHaveLength(3);
 
+    // Новый филиал получает стартовую поставку, а вся стоимость открытия списана ровно один раз
+    const openingEntries = withBranch3.state.ledger.slice(
+      0,
+      withBranch3.state.ledger.length - toChain.state.ledger.length
+    );
+    expect(withBranch3.state.shops[2].inventory.water.stock).toBe(12);
+    expect(openingEntries.reduce((sum, e) => sum + e.cashDelta, 0)).toBe(-NEW_BRANCH_COST);
+    expect(withBranch3.state.businessCash).toBe(toChain.state.businessCash - NEW_BRANCH_COST);
+
     const moved = transferStock(
       withBranch3.state,
       'shop_1',
@@ -201,7 +219,17 @@ describe('Экономика, автоматизация и адаптация �
     );
     expect(moved.ok).toBe(true);
     expect(moved.state.shops[0].inventory.sandwich.stock).toBe(15);
-    expect(moved.state.shops[2].inventory.sandwich.stock).toBe(5);
+    expect(moved.state.shops[2].inventory.sandwich.stock).toBe(12 + 5);
+
+    // Перемещение пишет две записи (отправка и приём) и не двигает деньги
+    const [inEntry, outEntry] = moved.state.ledger;
+    expect(inEntry.type).toBe('TRANSFER');
+    expect(outEntry.type).toBe('TRANSFER');
+    expect(inEntry.shopId).toBe('shop_3');
+    expect(outEntry.shopId).toBe('shop_1');
+    expect(outEntry.stockAfter).toBe(15);
+    expect(inEntry.stockAfter).toBe(17);
+    expect(moved.state.businessCash).toBe(withBranch3.state.businessCash);
   });
 
   it('сохраняет нулевое расхождение сверки после симуляции 30 игровых дней', () => {
@@ -227,5 +255,112 @@ describe('Экономика, автоматизация и адаптация �
     expect(audit.isBalanced).toBe(true);
     expect(audit.cashDiscrepancy).toBe(0);
     expect(audit.ownerDiscrepancy).toBe(0);
+  });
+});
+
+function seededRng(seed = 42) {
+  let value = seed;
+  return () => {
+    value = (value * 1664525 + 1013904223) % 4294967296;
+    return value / 4294967296;
+  };
+}
+
+function stockedState() {
+  let state = createInitialState();
+  state = buyStock(state, 'shop_1', 'water', 40).state;
+  state = buyStock(state, 'shop_1', 'coffee', 30).state;
+  state = buyStock(state, 'shop_1', 'chips', 25).state;
+  state = buyStock(state, 'shop_1', 'chocolate', 30).state;
+  return state;
+}
+
+describe('Деньги владельца, аналитика и сохранение', () => {
+  it('возврат денег владельцем в кассу сходится со сверкой', () => {
+    let state = createInitialState();
+    state = withdrawToOwner(state, 2000).state;
+    const back = investFromOwner(state, 500);
+
+    expect(back.ok).toBe(true);
+    expect(back.state.businessCash).toBe(8460 - 2000 + 500);
+    expect(back.state.ownerWithdrawn).toBe(1500);
+
+    const audit = reconcileLedger(back.state);
+    expect(audit.isBalanced).toBe(true);
+    expect(audit.ownerInvested).toBe(500);
+
+    const tooMuch = investFromOwner(back.state, 5000);
+    expect(tooMuch.ok).toBe(false);
+    expect(tooMuch.state.businessCash).toBe(back.state.businessCash);
+  });
+
+  it('понятно объясняет нехватку денег при закупке и не меняет баланс', () => {
+    const state = createInitialState();
+    const res = buyStock(state, 'shop_1', 'sandwich', 1);
+    // Сэндвич доступен только в минимаркете
+    expect(res.ok).toBe(false);
+
+    const big = buyStock(state, 'shop_1', 'water', 5000);
+    expect(big.ok).toBe(false);
+    expect(big.error).toContain('Не хватает');
+    expect(big.state).toBe(state);
+  });
+
+  it('итоги периода и ряд по дням совпадают с журналом и сверкой', () => {
+    const after = simulateDays(stockedState(), 30, seededRng());
+    const audit = reconcileLedger(after);
+    const summary = summarizeEntries(after.ledger);
+    const series = buildDailySeries(after.ledger);
+
+    expect(summary.revenue).toBe(audit.revenue);
+    expect(summary.expenses).toBe(audit.totalExpenses);
+    expect(summary.net).toBe(audit.netProfit);
+    expect(series[series.length - 1].cashEnd).toBe(after.businessCash);
+    expect(series.reduce((sum, p) => sum + p.revenue, 0)).toBe(audit.revenue);
+  });
+
+  it('считает срабатывания правила автоматизации по записям журнала', () => {
+    const after = simulateDays(stockedState(), 30, seededRng(7));
+    const rule = after.rules[0];
+    const stats = getRuleStats(after.ledger, rule.id);
+    const direct = after.ledger.filter((e) => e.ruleId === rule.id && e.type === 'PURCHASE');
+
+    expect(stats.fired).toBe(direct.length);
+    expect(stats.spent).toBe(direct.reduce((sum, e) => sum - e.cashDelta, 0));
+    expect(after.ledger.filter((e) => e.source === 'AUTO_RULE').every((e) => e.ruleId)).toBe(true);
+  });
+
+  it('сжатое сохранение восстанавливает состояние без потерь и занимает меньше места', async () => {
+    const after = simulateDays(stockedState(), 30, seededRng());
+    const encoded = await encodeSave(after);
+    const decoded = await decodeSave(encoded);
+
+    expect(decoded).toEqual(after);
+    expect(encoded.length).toBeLessThan(JSON.stringify(after).length / 3);
+    expect(await decodeSave('это не сохранение')).toBeNull();
+  });
+
+  it('распознаёт тупик: денег нет и продавать нечего', () => {
+    const state = createInitialState();
+    expect(isBankrupt(state)).toBe(false);
+
+    const broke = {
+      ...state,
+      businessCash: 0,
+      shops: state.shops.map((s) => ({
+        ...s,
+        inventory: Object.fromEntries(
+          Object.entries(s.inventory).map(([id, inv]) => [id, { ...inv, stock: 0 }])
+        ),
+      })),
+    };
+    expect(isBankrupt(broke)).toBe(true);
+  });
+
+  it('выгружает журнал в CSV с заголовком и всеми записями', () => {
+    const state = simulateDays(stockedState(), 2, seededRng());
+    const csv = ledgerToCsv(state.ledger);
+    expect(csv.split('\n')).toHaveLength(state.ledger.length + 1);
+    expect(csv).toContain('изменение кассы');
   });
 });
